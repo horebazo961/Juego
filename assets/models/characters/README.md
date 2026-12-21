@@ -13,7 +13,23 @@ Documentar siempre en este archivo o en docs/ETAPA_08_PERSONAJES_GLB.md:
 - Modificaciones realizadas (escala, limpieza, retarget, etc.)
 
 ## Estado actual (21-dic-2026)
-**Ningún modelo militar WWII CC0 con skinning + animaciones ha sido incorporado todavía.**
+**Incorporado el soldado Rifleman de Gobkit (CC0)**: primer GLB militar con skinning y animaciones integrado en el enemigo, con fallback procedural intacto.
+
+## Registro de assets
+
+| Campo | Valor |
+|---|---|
+| Archivo | `assets/models/characters/Rifleman.glb` (+ `Rifleman_Texture.png` extraída al importar) |
+| Autor | Gobkit (gobkit.com) |
+| URL original | https://gobkit.com/freebies/human004/Rifleman.glb — pack: https://gobkit.itch.io/gobkit-free-character-pack-vol-4 |
+| Licencia | CC0 1.0 (uso comercial permitido, sin atribución) |
+| Fecha de adquisición | 2026-12-21 |
+| Clips incluidos | Idle · Walk · Run · Death (el pack trae además Hit · Attack · Special) |
+| Esqueleto | Rig compartido del pack (retarget-friendly) |
+| Modificaciones | Ninguna sobre el fichero. En el juego: escala ×13 y giro 180° (el original mira a +Z y está en centímetros) |
+| Integración | `enemy.gd` → `adapter.setup(..., "res://assets/models/characters/Rifleman.glb")` |
+
+Nota de importación: Godot 4.8 avisa `Sparse indices buffer view size did not exactly match the expected size` al importar el GLB; el modelo carga, se anima y se renderiza correctamente pese al aviso.
 
 ### Investigación realizada
 

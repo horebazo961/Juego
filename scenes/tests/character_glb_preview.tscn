@@ -4,3 +4,4 @@
 
 [node name="CharacterGlbPreview" type="Node3D"]
 script = ExtResource("1")
+test_glb_path = "res://assets/models/characters/Rifleman.glb"

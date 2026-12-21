@@ -9,6 +9,9 @@ signal death_animation_finished
 ## Optional path to a PackedScene (.glb / .tscn) that contains a usable Skeleton3D + AnimationPlayer.
 ## Leave empty (or provide an invalid path) to force procedural HumanoidRig fallback.
 @export var glb_scene_path: String = ""
+## Ajustes específicos del asset: escala extra y giro del modelo respecto a -Z.
+var glb_scale: float = 1.0
+var glb_yaw_offset: float = 0.0
 
 var rig: HumanoidRig = null
 var glb_instance: Node3D = null
@@ -69,7 +72,8 @@ func _try_load_glb(path: String, scale: float) -> bool:
 		return false
 
 	var root: Node3D = instance as Node3D
-	root.scale = Vector3.ONE * scale
+	root.scale = Vector3.ONE * (scale * glb_scale)
+	root.rotation.y = glb_yaw_offset
 
 	# Discover required nodes
 	var found_skeleton: Skeleton3D = _find_node_of_type(root, "Skeleton3D") as Skeleton3D

@@ -22,8 +22,11 @@ func _ready() -> void:
 
 	adapter = CharacterAdapter.new()
 	adapter.name = "CharacterAdapter"
+	# Modelos Gobkit (CC0): autor original en cm y miran a +Z.
+	adapter.glb_scale = 13.0
+	adapter.glb_yaw_offset = PI
 	add_child(adapter)
-	adapter.setup(self, HumanoidRig.Faction.AXIS, 1.0)
+	adapter.setup(self, HumanoidRig.Faction.AXIS, 1.0, "res://assets/models/characters/Rifleman.glb")
 	adapter.death_animation_finished.connect(_on_death_anim_finished)
 
 

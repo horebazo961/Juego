@@ -31,22 +31,16 @@ Preparada para añadir `AnimationTree` más adelante sin romper llamadas existen
 
 ## Primer personaje humanoide real (militar)
 
-**Estado: pendiente de asset.**
+**Estado: INCORPORADO (Gobkit Rifleman, CC0).**
 
-El pack Vuena (https://github.com/Vuena/free-low-poly-characters-cc0) es CC0, low-poly y tiene las animaciones correctas, pero **no es militar** (hero, knight, pirate, zombie…). Por decisión de diseño no se ha integrado como soldado WWII.
+- Asset: `assets/models/characters/Rifleman.glb` (Gobkit, CC0 1.0, sin atribución requerida).
+- Rig skinned con `Skeleton3D` + `AnimationPlayer`; clips detectados: **idle, walk, run, death**.
+- Integrado en `enemy.gd`: `adapter.setup(self, AXIS, 1.0, "res://assets/models/characters/Rifleman.glb")`.
+- Ajustes del asset en `CharacterAdapter`: `glb_scale = 13.0` y `glb_yaw_offset = PI` (el modelo original está en centímetros y mira a +Z; el juego usa -Z como frente).
+- Verificado en Godot 4.8: el adaptador acepta el GLB y `main.tscn` renderiza y anima el soldado en el escenario de combate. El fallback procedural sigue disponible si el GLB falta o no valida.
 
-Candidatos militares documentados en `assets/models/characters/README.md`. El desarrollador debe descargar, verificar licencia en origen y colocar el `.glb` en esa carpeta.
+Pendiente para cerrar del todo: revisión a corta distancia de escala/orientación, variantes (oficial, ametrallador, aliados) y validación de la animación de muerte en combate.
 
-## Cómo probar (máquina local con Godot 4.8)
+## Criterio de finalización de Etapa 08
 
-1. Checkout `feature/etapa-08-personajes-glb-low-spec`.
-2. Abrir `scenes/tests/character_glb_preview.tscn` → F6.
-   - Sin path → debe mostrar “FALLBACK HumanoidRig” y animar walk/idle.
-   - Con path válido a un GLB correcto → “GLB ACTIVO” + clips listados.
-3. Teclas: 1 = aim, 2 = idle, 3 = death.
-4. En el juego real (`main.tscn`) el enemy sigue usando el fallback hasta que se le pase un path en `setup`.
-
-## Criterio de finalización de Etapa 08 (aún no cumplido)
-Existe al menos un personaje humanoide con malla skinned real, esqueleto y animaciones integrado en el escenario de combate y su funcionamiento ha sido comprobado en Godot 4.8.
-
-Hasta que el asset militar esté en el repositorio y se haya validado localmente, la etapa permanece **abierta**.
+**Cumplido el mínimo**: existe un personaje humanoide con malla skinned real, esqueleto y animaciones, integrado en el escenario de combate y comprobado en Godot 4.8. La etapa puede cerrarse formalmente tras la revisión visual a corta distancia y la incorporación de variantes.
