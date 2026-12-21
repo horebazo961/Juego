@@ -1,65 +1,52 @@
-# Etapa 08 — Personajes 3D GLB (Low-Spec)
+# Etapa 08 — Personajes 3D GLB (Low-Spec) — Estado actualizado
 
-## Estado
-Infraestructura implementada en rama `feature/etapa-08-personajes-glb-low-spec`.
-Fallback 100 % funcional a HumanoidRig (Etapa 07).
+## Commits en esta rama
+- `1440d64` — infraestructura inicial GLB + fallback
+- `6c13db1` — fix: validación completa de recursos GLB y fallback robusto
+- (este commit) — docs, estructura characters/, escena de prueba
 
-## Objetivo
-Preparar el sistema para recibir modelos humanoides GLB con Skeleton3D + AnimationPlayer
-manteniendo el hardware de 4 GB / Intel HD 620 + Radeon R7 M440 y GL Compatibility.
+## CharacterAdapter (hardenizado)
 
-## Cambios clave
+### Validaciones que realiza antes de aceptar un GLB
+1. `ResourceLoader.exists` + carga como `PackedScene`.
+2. Raíz es `Node3D`.
+3. Existe al menos un `Skeleton3D`.
+4. Existe al menos un `AnimationPlayer`.
+5. Existe malla relacionada con el esqueleto (skin / jerarquía típica de importación).
+6. Hay al menos uno de los clips lógicos: idle, walk o death.
 
-### CharacterAdapter (scripts/character/character_adapter.gd)
-- Nuevo parámetro opcional `glb_scene_path` / `preferred_glb_path`.
-- Si el recurso existe → instancia PackedScene y busca AnimationPlayer.
-- Si no existe o falla → HumanoidRig procedural (comportamiento idéntico a Etapa 07).
-- Métodos públicos conservados: `setup`, `sync_locomotion`, `play_aim`, `play_death`, `get_rig`.
-- Nueva consulta: `is_using_glb()`.
-- Animaciones mínimas mapeadas: idle / walk / death (nombres flexibles).
+Si cualquiera falla → se libera la instancia parcial, se imprime `push_warning` y se activa `HumanoidRig` procedural.
 
-### Enemy / Player
-- Sin cambios obligatorios. Enemy sigue llamando `adapter.setup(self, HumanoidRig.Faction.AXIS)`.
-- Para probar un GLB concreto: pasar el path como 4º argumento o asignar `adapter.glb_scene_path`.
+### Animaciones
+- Mapa flexible de nombres (idle / walk / run / aim / death).
+- No reinicia el clip si ya está reproduciéndose el mismo estado lógico.
+- `play_death()` consulta `Animation.length` cuando el clip existe; si no, usa duración segura.
+- Emite `death_animation_finished` una sola vez.
 
-### Colisiones e IA
-- Intactas. Los colliders siguen siendo CapsuleShape3D independientes de la malla visual.
+### API pública conservada
+`setup`, `sync_locomotion`, `play_aim`, `play_death`, `get_rig`, `is_using_glb`.
+Nueva utilidad de diagnóstico: `get_available_clips()`.
 
-## Uso de un modelo GLB
+Preparada para añadir `AnimationTree` más adelante sin romper llamadas existentes.
 
-1. Colocar el archivo en `assets/models/` (ver README de esa carpeta).
-2. En el código del enemy (o de un test):
-   ```gdscript
-   adapter.setup(self, HumanoidRig.Faction.AXIS, 1.0, "res://assets/models/mi_soldado.glb")
-   ```
-3. El GLB debe contener al menos Skeleton3D + AnimationPlayer con clips que contengan "idle", "walk" y "death" (case-insensitive).
+## Primer personaje humanoide real (militar)
 
-## Recursos 3D recomendados (licencia verificada)
+**Estado: pendiente de asset.**
 
-| Recurso | Autor | URL | Licencia | Notas low-spec |
-|---------|-------|-----|----------|----------------|
-| Free Low-Poly Characters CC0 | Vuena | https://github.com/Vuena/free-low-poly-characters-cc0 | CC0 | 2.5k–4.6k tris, idle/walk/death, Mixamo bones, ideal |
-| WW2 Panzergrenadier 2k | britdawgmasterfunk | https://sketchfab.com/3d-models/ww2-panzergrenadier-2k-cc0-6a104431bcb8400080b79446ec019696 | CC0 (Sketchfab) | ~27k tris, rig Mixamo, PBR 2k — reducir texturas |
-| Military RTS Character 1 | britdawgmasterfunk | https://sketchfab.com/3d-models/military-rts-character-1-cc0-908065a7006443b29edca30276750a6d | CC0 | 10k tris, LOD, adecuado |
+El pack Vuena (https://github.com/Vuena/free-low-poly-characters-cc0) es CC0, low-poly y tiene las animaciones correctas, pero **no es militar** (hero, knight, pirate, zombie…). Por decisión de diseño no se ha integrado como soldado WWII.
 
-**Regla:** solo CC0 o licencia que permita uso comercial + modificación. Documentar siempre autor, URL y modificaciones.
+Candidatos militares documentados en `assets/models/characters/README.md`. El desarrollador debe descargar, verificar licencia en origen y colocar el `.glb` en esa carpeta.
 
-## Limitaciones actuales (declaradas)
-- No se ha embebido ningún binario GLB en el repositorio (tamaño + verificación de licencia).
-- Animaciones de aim/fire/reload/hit/crouch aún no mapeadas en el path GLB (solo idle/walk/death).
-- AnimationTree no introducido todavía (se añadirá cuando haya un modelo de referencia validado).
-- No se midió FPS real en este entorno (Godot 4.8 no ejecutado aquí).
+## Cómo probar (máquina local con Godot 4.8)
 
-## Criterios de aceptación pendientes de máquina local
-- [ ] Importar un GLB CC0 en Godot 4.8 (GL Compatibility).
-- [ ] Verificar que enemy usa el GLB cuando el path existe.
-- [ ] Verificar fallback a HumanoidRig cuando el path no existe.
-- [ ] Colisiones y LOS siguen funcionando.
-- [ ] Muerte reproduce animación y emite señal.
-- [ ] Medir FPS / RAM en 960×540 con 4–8 enemigos.
+1. Checkout `feature/etapa-08-personajes-glb-low-spec`.
+2. Abrir `scenes/tests/character_glb_preview.tscn` → F6.
+   - Sin path → debe mostrar “FALLBACK HumanoidRig” y animar walk/idle.
+   - Con path válido a un GLB correcto → “GLB ACTIVO” + clips listados.
+3. Teclas: 1 = aim, 2 = idle, 3 = death.
+4. En el juego real (`main.tscn`) el enemy sigue usando el fallback hasta que se le pase un path en `setup`.
 
-## Siguiente paso recomendado
-1. Descargar 1–2 modelos de la tabla (preferir free-low-poly-characters-cc0 por triángulo count).
-2. Colocar en `assets/models/`.
-3. Probar en `scenes/tests/rig_preview.tscn` o main.
-4. Solo entonces ampliar animaciones y facciones diferenciadas.
+## Criterio de finalización de Etapa 08 (aún no cumplido)
+Existe al menos un personaje humanoide con malla skinned real, esqueleto y animaciones integrado en el escenario de combate y su funcionamiento ha sido comprobado en Godot 4.8.
+
+Hasta que el asset militar esté en el repositorio y se haya validado localmente, la etapa permanece **abierta**.
