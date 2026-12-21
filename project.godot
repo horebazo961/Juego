@@ -1,0 +1,22 @@
+; Engine configuration file.
+; Generated for WWII Combat Legacy — Etapa 07 (Personajes 3D Articulados)
+config_version=5
+
+[application]
+config/name="WWII Combat - Legacy Edition"
+config/description="FPS 3D independiente. Etapa 07: Skeleton3D humanoid procedural + combat legacy."
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.3", "4.8", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+
+[layer_names]
+3d_physics/layer_1="world"
+3d_physics/layer_2="player"
+3d_physics/layer_3="enemies"
