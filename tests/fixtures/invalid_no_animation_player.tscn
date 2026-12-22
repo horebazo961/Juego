@@ -1,0 +1,22 @@
+[gd_scene load_steps=3 format=3]
+
+[sub_resource type="Skin" id="Skin_1"]
+bind_count = 1
+bind/0/bone = -1
+bind/0/name = &"Root"
+bind/0/pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+
+[sub_resource type="CapsuleMesh" id="CapsuleMesh_1"]
+radius = 0.25
+height = 1.6
+
+[node name="Root" type="Node3D"]
+
+[node name="Skeleton3D" type="Skeleton3D" parent="."]
+bones/0/name = "Root"
+bones/0/rest = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+
+[node name="Capsule" type="MeshInstance3D" parent="."]
+mesh = SubResource("CapsuleMesh_1")
+skin = SubResource("Skin_1")
+skeleton = NodePath("../Skeleton3D")
