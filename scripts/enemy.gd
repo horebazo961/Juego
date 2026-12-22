@@ -1,9 +1,37 @@
 extends CharacterBody3D
-## Enemy — WWII Combat Etapa 07
-## Articulated humanoid (Skeleton3D + BoneAttachment3D) via CharacterAdapter.
-## Combat, LOS, damage and mission signals preserved from Etapa 6.
+## Enemy — WWII Combat Etapa 08.1
+## Humanoide GLB (o fallback procedural) vía CharacterAdapter.
+## Combate, línea de visión, daño y señales de misión se conservan.
 
 signal eliminated
+
+const SIGHT_RANGE := 25.0
+const AIM_RANGE := 8.0
+const ATTACK_RANGE := 18.0
+
+## Catálogo de modelos GLB por facción. Una ruta vacía usa el fallback procedural:
+## nunca se apunta a un archivo inexistente.
+const FACTION_MODELS: Dictionary = {
+	HumanoidRig.Faction.AXIS: {
+		"path": "res://assets/models/characters/Rifleman.glb",
+		"scale": 13.0,
+		"yaw_offset": PI,  # Gobkit: original en cm y mirando a +Z; el juego mira a -Z
+	},
+	HumanoidRig.Faction.ALLIED: {
+		"path": "",  # pendiente de modelo aliado CC0; fallback procedural
+		"scale": 1.0,
+		"yaw_offset": 0.0,
+	},
+}
+
+@export_group("Aspecto")
+## Facción: decide el modelo GLB por defecto y los colores del fallback procedural.
+@export var faction: HumanoidRig.Faction = HumanoidRig.Faction.AXIS
+## Ruta GLB opcional para este enemigo. Vacía = modelo por defecto de la facción.
+@export_file("*.glb") var model_glb_path: String = ""
+## Ajustes de escala/giro para un modelo personalizado (se ignoran con el catálogo).
+@export var model_scale: float = 1.0
+@export var model_yaw_offset: float = 0.0
 
 var player: Node3D
 var health := 100
@@ -22,12 +50,29 @@ func _ready() -> void:
 
 	adapter = CharacterAdapter.new()
 	adapter.name = "CharacterAdapter"
-	# Modelos Gobkit (CC0): autor original en cm y miran a +Z.
-	adapter.glb_scale = 13.0
-	adapter.glb_yaw_offset = PI
+	var visual := _resolve_visual_config()
+	adapter.glb_scale = visual.scale
+	adapter.glb_yaw_offset = visual.yaw_offset
 	add_child(adapter)
-	adapter.setup(self, HumanoidRig.Faction.AXIS, 1.0, "res://assets/models/characters/Rifleman.glb")
+	adapter.setup(self, faction, 1.0, visual.path)
 	adapter.death_animation_finished.connect(_on_death_anim_finished)
+
+
+## Devuelve {path, scale, yaw_offset} para la representación visual del enemigo.
+## Prioridad: ruta explícita del enemigo > catálogo de su facción > fallback procedural.
+func _resolve_visual_config() -> Dictionary:
+	if model_glb_path != "":
+		return {"path": model_glb_path, "scale": model_scale, "yaw_offset": model_yaw_offset}
+	var entry: Dictionary = FACTION_MODELS.get(faction, {})
+	var path: String = String(entry.get("path", ""))
+	if path != "" and not ResourceLoader.exists(path):
+		push_warning("[Enemy] Modelo de facción no encontrado (%s); se usará fallback procedural." % path)
+		path = ""
+	return {
+		"path": path,
+		"scale": float(entry.get("scale", 1.0)),
+		"yaw_offset": float(entry.get("yaw_offset", 0.0)),
+	}
 
 
 func _sees_player() -> bool:
@@ -49,33 +94,34 @@ func _physics_process(delta: float) -> void:
 	var diff := player.global_position - global_position
 	diff.y = 0.0
 	var distance := diff.length()
-	var sees := distance < 25.0 and _sees_player()
+	var sees := distance < SIGHT_RANGE and _sees_player()
+	var aiming := sees and distance <= AIM_RANGE
+
+	if sees and distance > 0.01:
+		look_at(Vector3(player.global_position.x, global_position.y, player.global_position.z), Vector3.UP)
 
 	if not is_on_floor():
 		velocity.y -= 18.0 * delta
 	else:
 		velocity.y = -0.15
 
-	if sees and distance > 8.0:
+	if sees and distance > AIM_RANGE:
 		var d := diff.normalized()
 		velocity.x = d.x * 2.0
 		velocity.z = d.z * 2.0
-		look_at(Vector3(player.global_position.x, global_position.y, player.global_position.z), Vector3.UP)
-		if adapter:
-			adapter.play_aim(false)
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, 5.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, 5.0 * delta)
-		if sees and distance < 18.0 and attack_timer <= 0.0:
+		if sees and distance < ATTACK_RANGE and attack_timer <= 0.0:
 			attack_timer = 2.2
 			if player.has_method("take_damage"):
 				player.take_damage(5)
-			if adapter:
-				adapter.play_aim(true)
 
 	move_and_slide()
 
 	if adapter:
+		# El apuntado tiene prioridad sobre la locomoción dentro de la máquina de estados.
+		adapter.play_aim(aiming)
 		adapter.sync_locomotion(delta, velocity, is_on_floor())
 
 
