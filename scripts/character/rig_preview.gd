@@ -19,9 +19,9 @@ func _ready() -> void:
 
 	var cam := Camera3D.new()
 	cam.position = Vector3(0, 1.4, 3.2)
+	add_child(cam)
 	cam.look_at(Vector3(0, 1.0, 0))
 	cam.current = true
-	add_child(cam)
 
 	var axis := HumanoidRig.new()
 	axis.faction = HumanoidRig.Faction.AXIS

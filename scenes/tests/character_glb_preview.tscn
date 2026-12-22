@@ -5,3 +5,5 @@
 [node name="CharacterGlbPreview" type="Node3D"]
 script = ExtResource("1")
 test_glb_path = "res://assets/models/characters/Rifleman.glb"
+test_glb_scale = 13.0
+test_glb_yaw_offset = 3.1415927
