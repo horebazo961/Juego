@@ -1,0 +1,370 @@
+class_name SurvivalMatch
+extends Node
+## Orquestador de una partida del modo supervivencia (Etapa 16).
+##
+## Máquina de estados: MAIN_MENU → WORLD_GENERATION → MATCH_START →
+## ACTIVE_MATCH → FINAL_SURVIVAL → MATCH_RESULTS → RETURN_TO_MENU.
+##
+## Cada partida crea instancias NUEVAS de todos los sistemas dentro de un
+## `world_root` que se libera al terminar: reiniciar nunca reutiliza inventarios,
+## posiciones ni estados de la partida anterior.
+##
+## No acopla la lógica a un jugador local: SurvivorData es común al jugador y a
+## los NPC, y los estados son serializables (base para un futuro multijugador).
+
+signal state_changed(state: int)
+signal timer_changed(seconds_left: float)
+signal survivors_changed(alive: int)
+signal notice(text: String)
+signal match_finished(results: Array)
+signal player_ready(link)
+
+enum State { MAIN_MENU, WORLD_GENERATION, MATCH_START, ACTIVE_MATCH, FINAL_SURVIVAL, MATCH_RESULTS, RETURN_TO_MENU }
+
+const PLAYER_SCRIPT := "res://scripts/player.gd"
+
+var state := State.MAIN_MENU
+var duration_minutes := SurvivalConfig.DEFAULT_DURATION_MIN
+var time_left := 0.0
+var final_time_left := 0.0
+var elapsed := 0.0
+var seed_value := 0
+
+var world_root: Node3D
+var sector_manager: SectorManager
+var player
+var player_link: SurvivalPlayerLink
+var player_data: SurvivorData
+
+var generator: SurvivalWorldGenerator
+var layout: Dictionary = {}
+var survivors: SurvivorManager
+var mutants: MutantManager
+var environment: EnvironmentManager
+var relationships: RelationshipSystem
+var scoring: ScoringSystem
+var crafting: CraftingSystem
+var weapon_mods: WeaponModSystem
+var nav: SurvivalNav
+var loot: LootRegistry
+
+var results: Array = []
+var _minute_accum := 0.0
+var _timer_accum := 0.0
+var _started := false
+
+
+func _ready() -> void:
+	set_process(true)
+
+
+func _process(delta: float) -> void:
+	if state == State.ACTIVE_MATCH or state == State.FINAL_SURVIVAL:
+		advance(delta)
+
+
+## Estado jugable (lo consulta el enlace del jugador y el HUD).
+func is_active() -> bool:
+	return _started and (state == State.ACTIVE_MATCH or state == State.FINAL_SURVIVAL)
+
+
+func state_name() -> String:
+	match state:
+		State.MAIN_MENU: return "MENÚ"
+		State.WORLD_GENERATION: return "GENERANDO MUNDO"
+		State.MATCH_START: return "PREPARANDO"
+		State.ACTIVE_MATCH: return "PARTIDA EN CURSO"
+		State.FINAL_SURVIVAL: return "SUPERVIVENCIA FINAL"
+		State.MATCH_RESULTS: return "RESULTADOS"
+		_: return "VOLVIENDO AL MENÚ"
+
+
+func _reset_systems() -> void:
+	generator = null
+	layout = {}
+	survivors = null
+	mutants = null
+	environment = null
+	relationships = null
+	scoring = null
+	crafting = null
+	weapon_mods = null
+	nav = null
+	loot = null
+	player = null
+	player_link = null
+	player_data = null
+	sector_manager = null
+	results = []
+	_minute_accum = 0.0
+	_timer_accum = 0.0
+	_started = false
+	elapsed = 0.0
+
+
+## Libera la partida actual. No deja nodos ni estados vivos para la siguiente.
+func cleanup() -> void:
+	if world_root != null and is_instance_valid(world_root):
+		world_root.process_mode = Node.PROCESS_MODE_DISABLED
+		world_root.queue_free()
+	world_root = null
+	_reset_systems()
+
+
+## Inicia una partida nueva. `seed_in` < 0 elige semilla aleatoria.
+func start_match(duration: int = SurvivalConfig.DEFAULT_DURATION_MIN, seed_in: int = -1) -> bool:
+	if not SurvivalConfig.is_valid_duration(duration):
+		duration = SurvivalConfig.DEFAULT_DURATION_MIN
+	if state != State.MAIN_MENU and state != State.MATCH_RESULTS:
+		cleanup()
+	_reset_systems()
+	duration_minutes = duration
+	time_left = float(duration * 60)
+	final_time_left = SurvivalConfig.FINAL_PHASE_SECONDS
+	_set_state(State.WORLD_GENERATION)
+
+	# --- Generación del mundo (semilla guardada) ---
+	generator = SurvivalWorldGenerator.new()
+	layout = generator.generate(seed_in)
+	seed_value = int(layout.seed)
+
+	# --- Mundo reutilizado: sectores con carga perezosa ---
+	world_root = Node3D.new()
+	world_root.name = "MundoDeSupervivencia"
+	add_child(world_root)
+
+	# Jugador FPS existente como uno de los diez supervivientes.
+	var player_script: GDScript = load(PLAYER_SCRIPT)
+	player = player_script.new()
+	player.name = "Jugador"
+	var start_spawn: Vector3 = layout.survivor_spawns[0] if not layout.survivor_spawns.is_empty() else SectorConfig.center_of("pueblo") + Vector3(0, 0.05, 19)
+	player.position = start_spawn + Vector3(0, 1.0, 0)
+	world_root.add_child(player)
+
+	sector_manager = SectorManager.new()
+	sector_manager.name = "GestorDeSectores"
+	world_root.add_child(sector_manager)
+	sector_manager.setup(player)
+	sector_manager.ensure_built(SectorConfig.first_id())
+	sector_manager.update_sectors(player.global_position)
+
+	# --- Entorno, relaciones y servicios de simulación ---
+	environment = EnvironmentManager.new()
+	environment.name = "EntornoDinamico"
+	world_root.add_child(environment)
+	environment.setup(seed_value + 3)
+	environment.bind_environment(sector_manager.environment_root)
+	for zone in layout.contamination:
+		environment.add_contaminated_zone(String(zone.sector), zone.center, float(zone.radius), float(zone.level))
+
+	relationships = RelationshipSystem.new()
+	scoring = ScoringSystem.new()
+	crafting = CraftingSystem.new()
+	weapon_mods = WeaponModSystem.new()
+	nav = SurvivalNav.new()
+
+	loot = LootRegistry.new()
+	loot.name = "RecursosDelMundo"
+	world_root.add_child(loot)
+	loot.setup(self, generator, layout)
+
+	mutants = MutantManager.new()
+	mutants.name = "PoblacionMutante"
+	world_root.add_child(mutants)
+	mutants.setup(self, layout)
+
+	# --- Supervivientes ---
+	player_data = SurvivorManager.make_player_data()
+	player_data.spawn_position = start_spawn
+	survivors = SurvivorManager.new()
+	survivors.setup(layout, self, player_data)
+	player_link = SurvivalPlayerLink.new()
+	player_link.name = "EnlaceDeSupervivencia"
+	player.add_child(player_link)
+	player_link.setup(player, player_data, self)
+	player_link.notice.connect(func(t: String): notice.emit(t))
+
+	# Colocar al jugador en un punto válido cuando el sector esté construido.
+	_place_player_at_spawn.call_deferred(start_spawn)
+
+	_set_state(State.MATCH_START)
+	player_ready.emit(player_link)
+	return true
+
+
+## Pasa de preparación a partida activa.
+func begin() -> void:
+	if state != State.MATCH_START:
+		return
+	_started = true
+	_set_state(State.ACTIVE_MATCH)
+	notice.emit("¡PARTIDA INICIADA! DURACIÓN: %d MIN" % duration_minutes)
+
+
+func _place_player_at_spawn(spawn: Vector3) -> void:
+	var target = player
+	if target == null or not is_instance_valid(target) or not target.is_inside_tree():
+		return
+	var sector := nav.sector_at(spawn) if nav != null else SectorConfig.first_id()
+	if sector_manager != null:
+		sector_manager.ensure_built(sector)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	# La partida pudo reiniciarse o cerrarse durante la espera.
+	if target == null or not is_instance_valid(target) or player != target:
+		return
+	var fixed := spawn
+	if generator != null:
+		var space: PhysicsDirectSpaceState3D = target.get_world_3d().direct_space_state
+		var validated := generator.validate_point(space, spawn)
+		if validated != Vector3.INF:
+			fixed = validated
+		else:
+			fixed = SectorConfig.center_of(sector) + Vector3(0, 0.2, 0)
+	target.global_position = fixed
+	if player_data != null:
+		player_data.spawn_position = fixed
+
+
+## Avance de la simulación. Se llama cada frame en juego y puede llamarse
+## manualmente en pruebas para acelerar el temporizador.
+func advance(delta: float) -> void:
+	if not is_active():
+		return
+	elapsed += delta
+	environment.tick(delta)
+	survivors.update(delta)
+	mutants.update(delta, player.global_position if is_instance_valid(player) else Vector3.ZERO)
+	loot.update_for(sector_manager.built_ids(), sector_manager.active_ids())
+
+	# Puntos por supervivencia: un minuto completo de cada superviviente vivo.
+	_minute_accum += delta
+	if _minute_accum >= 60.0:
+		_minute_accum = 0.0
+		for s in survivors.alive():
+			scoring.record((s as SurvivorData).id, "survive_minute", {"minutes": 1, "time": elapsed})
+
+	if state == State.ACTIVE_MATCH:
+		time_left = maxf(0.0, time_left - delta)
+	else:
+		final_time_left = maxf(0.0, final_time_left - delta)
+
+	_timer_accum += delta
+	if _timer_accum >= 0.25:
+		_timer_accum = 0.0
+		_emit_timer()
+		_check_resolution()
+
+
+func _emit_timer() -> void:
+	timer_changed.emit(final_time_left if state == State.FINAL_SURVIVAL else time_left)
+
+
+func _check_resolution() -> void:
+	var alive := survivors.alive_count()
+	survivors_changed.emit(alive)
+	if alive <= 1:
+		finish()
+		return
+	if state == State.ACTIVE_MATCH and time_left <= 0.0:
+		if alive > 2:
+			finish()
+		else:
+			_set_state(State.FINAL_SURVIVAL)
+			notice.emit("FASE FINAL: %d SUPERVIVIENTES" % alive)
+	elif state == State.FINAL_SURVIVAL and final_time_left <= 0.0:
+		finish()
+
+
+## Un superviviente (jugador o NPC) ha muerto.
+func on_survivor_eliminated(data: SurvivorData) -> void:
+	notice.emit("%s HA SIDO ELIMINADO" % data.name.to_upper())
+	survivors_changed.emit(survivors.alive_count())
+	if survivors.alive_count() <= 1 and is_active():
+		finish()
+
+
+func finish() -> void:
+	if state == State.MATCH_RESULTS:
+		return
+	_started = false
+	results = scoring.rank(survivors.all()) if scoring != null and survivors != null else []
+	_set_state(State.MATCH_RESULTS)
+	# Congela el mundo pero deja ver la escena de resultados.
+	if world_root != null:
+		world_root.process_mode = Node.PROCESS_MODE_DISABLED
+	match_finished.emit(results)
+
+
+## Vuelve al menú liberando la partida.
+func return_to_menu() -> void:
+	cleanup()
+	_set_state(State.RETURN_TO_MENU)
+	_set_state(State.MAIN_MENU)
+
+
+## Reinicia con una partida totalmente nueva (duración y semilla opcionales).
+func restart(duration: int = -1, seed_in: int = -1) -> bool:
+	var d := duration if duration > 0 else duration_minutes
+	cleanup()
+	_set_state(State.MAIN_MENU)
+	return start_match(d, seed_in)
+
+
+func _set_state(new_state: int) -> void:
+	state = new_state
+	state_changed.emit(state)
+
+
+func timer_text() -> String:
+	var t := final_time_left if state == State.FINAL_SURVIVAL else time_left
+	var m := int(t) / 60
+	var s := int(t) % 60
+	return "%02d:%02d" % [m, s]
+
+
+## Fabricación para el jugador (la pide el HUD).
+func craft_for_player(recipe_id: String) -> Dictionary:
+	if player_link == null or not player_data.is_alive():
+		return {"ok": false, "reason": "sin jugador"}
+	var result := crafting.craft(recipe_id, player_data.inventory)
+	if bool(result.ok):
+		scoring.record(player_data.id, "craft", {"recipe": recipe_id, "item": result.output})
+		notice.emit("FABRICADO: %s" % SurvivalItemDB.display_name(String(result.output)).to_upper())
+		player_link.inventory_changed.emit()
+	return result
+
+
+## Aplica un componente al arma equipada del jugador.
+func apply_mod_for_player(component_id: String) -> Dictionary:
+	if player_link == null or player_data == null:
+		return {"ok": false, "reason": "sin jugador"}
+	var weapon := player_data.inventory.equipped_weapon
+	if weapon == "":
+		return {"ok": false, "reason": "sin arma equipada"}
+	var result := weapon_mods.apply(weapon, component_id, player_data.inventory)
+	if bool(result.ok):
+		notice.emit("ARMA MODIFICADA: %s" % weapon_mods.describe(weapon).to_upper())
+		player_link.inventory_changed.emit()
+	return result
+
+
+## Posición del jugador (o del primer agente vivo si el jugador murió).
+func focus_position() -> Vector3:
+	if player != null and is_instance_valid(player) and player_data != null and player_data.is_alive():
+		return player.global_position
+	var alive := survivors.alive() if survivors != null else []
+	if not alive.is_empty():
+		var sd := alive[0] as SurvivorData
+		if sd.agent != null and is_instance_valid(sd.agent):
+			return sd.agent.global_position
+		return sd.spawn_position
+	return Vector3.ZERO
+
+
+func alive_count() -> int:
+	return survivors.alive_count() if survivors != null else 0
+
+
+func total_survivors() -> int:
+	return survivors.all().size() if survivors != null else 0

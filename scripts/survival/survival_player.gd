@@ -1,0 +1,271 @@
+class_name SurvivalPlayerLink
+extends Node
+## Puente entre el jugador FPS existente y el sistema de supervivencia (Etapa 16).
+##
+## El jugador es UNO de los diez supervivientes y usa el mismo SurvivorData que
+## los NPC. Este nodo:
+##  - Sincroniza la salud de las necesidades con player.gd (una sola autoridad:
+##    SurvivalNeeds.health; player.health es su espejo para el HUD/daño).
+##  - Aplica el estado físico a la velocidad de movimiento.
+##  - Gestiona la recogida de recursos (E), el consumo rápido (Z/X/C/V) y la
+##    interacción social (T).
+##  - Pide al HUD los paneles de inventario (I) y fabricación (K).
+##
+## No controla la cámara ni el movimiento: eso sigue siendo de player.gd.
+
+signal notice(text)
+signal inventory_changed
+signal panel_requested(panel: String)
+
+var player
+var data: SurvivorData
+var ctx
+var nearby_pickups: Array = []
+## Panel de la interfaz abierto ("inventario", "fabricacion" o "").
+var open_panel := ""
+var _base_walk := 5.0
+var _base_sprint := 7.5
+var _base_crouch := 2.4
+var _last_health := -1
+var _death_sent := false
+## Evita el bucle: el daño espejado desde necesidades no vuelve a entrar en ellas.
+var _syncing := false
+
+
+func setup(p, survivor_data: SurvivorData, context) -> void:
+	player = p
+	data = survivor_data
+	ctx = context
+	data.agent = p
+	p.survival_link = self
+	_base_walk = float(p.walk_speed)
+	_base_sprint = float(p.sprint_speed)
+	_base_crouch = float(p.crouch_speed)
+	if p.has_signal("damaged"):
+		p.damaged.connect(_on_player_damaged)
+
+
+func _on_player_damaged(amount) -> void:
+	if _syncing or data == null or data.needs == null:
+		return
+	# El daño externo entra en las necesidades (protección del inventario).
+	data.take_damage(float(amount), "agresor", _damage_protection())
+
+
+func _damage_protection() -> float:
+	var best := 0.0
+	for id in data.inventory.slots.keys():
+		var prot: Dictionary = SurvivalItemDB.get_item(String(id)).get("protection", {})
+		best = maxf(best, float(prot.get("damage", 0.0)))
+	return best
+
+
+func _physics_process(_delta: float) -> void:
+	if player == null or not is_instance_valid(player) or data == null:
+		return
+	_apply_physical_state()
+	_sync_health()
+
+
+## Aplica salud, energía y hemorragia a la velocidad del jugador.
+func _apply_physical_state() -> void:
+	var needs := data.needs
+	var factor := 1.0
+	if needs.health < 50.0:
+		factor *= lerpf(0.7, 1.0, needs.health / 50.0)
+	if needs.energy < 25.0:
+		factor *= 0.85
+	if needs.bleeding > 0.0:
+		factor *= 0.9
+	player.walk_speed = _base_walk * factor
+	player.sprint_speed = _base_sprint * factor
+	player.crouch_speed = _base_crouch * factor
+
+
+## Espeja la salud de las necesidades en player.gd sin bucles de daño.
+func _sync_health() -> void:
+	if data.needs.is_dead():
+		if not _death_sent and int(player.health) > 0:
+			_death_sent = true
+			player.take_damage(int(player.health))
+		return
+	var target := int(round(data.needs.health))
+	if target != _last_health:
+		_last_health = target
+		if target < int(player.health):
+			_syncing = true
+			player.take_damage(int(player.health) - target)
+			_syncing = false
+		elif target > int(player.health):
+			player.health = mini(target, int(player.max_health))
+			player.health_changed.emit(player.health)
+
+
+func set_open_panel(panel: String) -> void:
+	open_panel = panel
+
+
+func is_panel_open() -> bool:
+	return open_panel != ""
+
+
+func _unhandled_input(event) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if ctx == null or not ctx.is_active():
+		return
+	# Con el panel de fabricación abierto, los números fabrican recetas.
+	if open_panel == "fabricacion" and event.keycode >= KEY_1 and event.keycode <= KEY_8:
+		var ids := CraftingSystem.recipe_ids()
+		var index := int(event.keycode - KEY_1)
+		if index < ids.size():
+			ctx.craft_for_player(String(ids[index]))
+		get_viewport().set_input_as_handled()
+		return
+	match event.keycode:
+		KEY_Z:
+			quick_consume(SurvivalItemDB.Category.WATER)
+		KEY_X:
+			quick_consume(SurvivalItemDB.Category.FOOD)
+		KEY_C:
+			quick_medical()
+		KEY_V:
+			quick_consume(SurvivalItemDB.Category.MEDS)
+		KEY_I:
+			panel_requested.emit("inventario")
+		KEY_K:
+			panel_requested.emit("fabricacion")
+		KEY_T:
+			try_social()
+
+
+## Consume el mejor objeto de una categoría y aplica sus efectos.
+func quick_consume(cat: int) -> bool:
+	var best := ""
+	var best_value := -INF
+	for id in data.inventory.slots.keys():
+		var it := SurvivalItemDB.get_item(String(id))
+		if int(it.get("cat", -1)) != cat:
+			continue
+		var effects: Dictionary = it.get("effects", {})
+		var value := float(effects.get("hydration", 0.0)) + float(effects.get("nutrition", 0.0)) \
+			- float(effects.get("infection", 0.0)) + float(effects.get("health", 0.0))
+		if value > best_value:
+			best_value = value
+			best = String(id)
+	if best == "":
+		notice.emit("NO TIENES %s" % SurvivalItemDB.category_name(cat).to_upper())
+		return false
+	var effects := data.inventory.consume(best)
+	data.needs.apply_effects(effects)
+	notice.emit("USADO: %s" % SurvivalItemDB.display_name(best).to_upper())
+	inventory_changed.emit()
+	return true
+
+
+func quick_medical() -> bool:
+	for id in ["bandage", "antibiotics", "painkillers", "radiation_pills"]:
+		if data.inventory.has(String(id)):
+			var effects := data.inventory.consume(String(id))
+			data.needs.apply_effects(effects)
+			notice.emit("USADO: %s" % SurvivalItemDB.display_name(String(id)).to_upper())
+			inventory_changed.emit()
+			return true
+	notice.emit("SIN MEDICINAS")
+	return false
+
+
+## Tecla E: recoge el recurso cercano (el más próximo).
+func try_interact() -> bool:
+	if nearest_pickup() == null:
+		return false
+	var pickup = nearest_pickup()
+	var ok: bool = ctx.loot.collect(pickup, data.inventory, data.id)
+	if ok:
+		notice.emit("RECOGIDO: %s" % pickup.get_display_name())
+		inventory_changed.emit()
+	return ok
+
+
+func register_pickup(pickup) -> void:
+	if pickup != null and not nearby_pickups.has(pickup):
+		nearby_pickups.append(pickup)
+
+
+func unregister_pickup(pickup) -> void:
+	nearby_pickups.erase(pickup)
+
+
+func nearest_pickup():
+	var best = null
+	var best_d := INF
+	for p in nearby_pickups:
+		if not is_instance_valid(p) or not p.available:
+			continue
+		var d: float = player.global_position.distance_to(p.global_position)
+		if d < best_d:
+			best_d = d
+			best = p
+	return best
+
+
+func get_interaction_text() -> String:
+	var pickup = nearest_pickup()
+	if pickup != null:
+		return pickup.get_prompt()
+	var npc := nearest_survivor(4.0)
+	if npc != null:
+		return "[T] INTERACTUAR CON %s" % npc.name.to_upper()
+	return ""
+
+
+func nearest_survivor(radius: float) -> SurvivorData:
+	var best: SurvivorData = null
+	var best_d := radius
+	for s in ctx.survivors.all():
+		var other := s as SurvivorData
+		if other == data or not other.is_alive() or other.agent == null or not is_instance_valid(other.agent):
+			continue
+		var d: float = player.global_position.distance_to(other.agent.global_position)
+		if d < best_d:
+			best_d = d
+			best = other
+	return best
+
+
+## Tecla T: intercambio o amenaza con el superviviente más cercano.
+func try_social() -> bool:
+	var other := nearest_survivor(4.0)
+	if other == null:
+		notice.emit("NADIE CERCA")
+		return false
+	var relations: RelationshipSystem = ctx.relationships
+	var side := relations.directed(data.id, other.id)
+	if float(side.hostility) > 0.5:
+		notice.emit("%s NO PARECE AMISTOSO" % other.name.to_upper())
+		other.remember("amenaza", "%s se me acercó con hostilidad" % data.id, data.id)
+		return false
+	# Intercambio simple: entrego agua o comida y recibo algo que el otro tenga.
+	var give := "water_bottle" if data.inventory.has("water_bottle") else ("canned_food" if data.inventory.has("canned_food") else "")
+	var take := ""
+	for id in other.inventory.slots.keys():
+		if String(id) != give:
+			take = String(id)
+			break
+	if give == "" or take == "":
+		notice.emit("NO HAY NADA QUE INTERCAMBIAR")
+		return false
+	data.inventory.transfer_to(other.inventory, give, 1)
+	other.inventory.transfer_to(data.inventory, take, 1)
+	relations.record_trade(data.id, other.id)
+	other.remember("intercambio", "intercambié contigo", data.id)
+	if not ctx.scoring.pair_event_exists(data.id, other.id, "trade"):
+		ctx.scoring.record(data.id, "trade", {"with": other.id, "item": take})
+	notice.emit("INTERCAMBIO: %s ← %s" % [SurvivalItemDB.display_name(take).to_upper(), SurvivalItemDB.display_name(give).to_upper()])
+	inventory_changed.emit()
+	return true
+
+
+func status_text() -> String:
+	var flags := data.needs.status_flags()
+	return ", ".join(flags) if not flags.is_empty() else "ESTABLE"
