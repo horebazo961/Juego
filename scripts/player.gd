@@ -31,6 +31,10 @@ var _look_pitch := 0.0
 ## Rayo que evita que la cámara atraviese muros (se pega a la pared si hay una detrás).
 var _cam_ray: RayCast3D
 var _cam_base_z := 0.12
+## Inmersión de cámara: inclinación lateral (lean) y hundimiento al aterrizar.
+var _cam_roll := 0.0
+var _land_dip := 0.0
+var _was_on_floor := true
 ## Cámara 360°: el yaw gira sin límite sobre el jugador; el pitch (cabeza) está acotado.
 @export var yaw_speed_multiplier := 1.0
 @export var pitch_min_deg := -85.0
@@ -194,7 +198,17 @@ func _physics_process(delta):
 	velocity.x=lerpf(velocity.x,target.x,k)
 	velocity.z=lerpf(velocity.z,target.z,k)
 	if dir: bob+=delta*9
+	var fall_speed:=velocity.y
 	move_and_slide()
+
+	# --- Inmersión de cámara: inclinación al desplazarse y hundimiento al caer ---
+	if is_on_floor() and not _was_on_floor:
+		_land_dip=clampf(-fall_speed*0.012,0.0,0.12)
+	_was_on_floor=is_on_floor()
+	_land_dip=move_toward(_land_dip,0.0,delta*0.55)
+	_cam_roll=lerpf(_cam_roll,-v.x*0.028,clampf(delta*6.0,0.0,1.0))
+	camera.rotation.z=_cam_roll
+	camera.position.y=-_land_dip
 
 	# Pasos: sonido cada ~2 m recorridos en el suelo.
 	var hspeed:=Vector2(velocity.x,velocity.z).length()

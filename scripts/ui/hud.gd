@@ -276,6 +276,13 @@ func clear_banner() -> void:
 func _process(delta: float) -> void:
 	if player == null or not is_instance_valid(player):
 		return
+	# Aviso si el ratón no está capturado: el juego no recibe mirada ni clics.
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		_hint_label.text = "CLIC PARA JUGAR · ESC PAUSA · F5 REINICIAR"
+		_hint_label.modulate = Color(1.0, 0.85, 0.4, 0.95)
+	else:
+		_hint_label.text = "WASD MOVER · SHIFT CORRER · CTRL AGACHARSE · ESPACIO SALTAR · CLIC DISPARAR · CLIC DER. APUNTAR · R RECARGAR · 1-5 ARMA · G GRANADA"
+		_hint_label.modulate = Color(1, 1, 1, 0.82)
 	# Salud suavizada.
 	var max_hp := float(player.max_health)
 	_health_shown = lerpf(_health_shown, float(player.health), clampf(delta * 8.0, 0.0, 1.0))
