@@ -509,7 +509,8 @@ func _fire_raycast(cfg: Dictionary) -> void:
 			var collider = hit.get("collider")
 			var killed := false
 			if collider != null and collider.has_method("take_damage"):
-				collider.take_damage(int(cfg.damage))
+				# La posición real del impacto permite zonas corporales (cabeza, torso, piernas).
+				collider.take_damage(int(cfg.damage), hit.position)
 				if collider.get("health") != null:
 					killed = int(collider.health) <= 0
 				hit_confirmed.emit(killed)

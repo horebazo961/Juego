@@ -75,6 +75,8 @@ var _cover_target := Vector3.ZERO
 var _has_cover := false
 var _flank_side := 1.0
 var _rng := RandomNumberGenerator.new()
+## Zona del último impacto recibido ("head", "torso", "legs" o "body").
+var last_hit_zone := "body"
 
 
 func _ready() -> void:
@@ -682,10 +684,41 @@ func _face_towards(target: Vector3, delta: float) -> void:
 	rotation.y = lerp_angle(rotation.y, target_yaw, clampf(delta * 6.0, 0.0, 1.0))
 
 
-func take_damage(amount: int) -> void:
+## Zona corporal del impacto según su altura respecto a los pies. El sistema de
+## colisión es una cápsula única (sin hitboxes por hueso), así que la zona se
+## deriva de la altura real del impacto: cabeza ≥ 1,55 m, torso ≥ 0,95 m.
+func get_hit_zone(hit_position: Vector3) -> String:
+	if hit_position == Vector3.INF:
+		return "body"  # explosiones y daño sin posición
+	var local_y := hit_position.y - global_position.y
+	if local_y >= 1.55:
+		return "head"
+	if local_y >= 0.95:
+		return "torso"
+	return "legs"
+
+
+## Multiplicador de daño por zona (legs < body/torso < head).
+func get_zone_multiplier(zone: String) -> float:
+	match zone:
+		"head":
+			return 2.5
+		"legs":
+			return 0.7
+		_:
+			return 1.0
+
+
+func get_zone_damage(amount: int, zone: String) -> int:
+	return maxi(1, int(round(float(amount) * get_zone_multiplier(zone))))
+
+
+func take_damage(amount: int, hit_position: Vector3 = Vector3.INF) -> void:
 	if health <= 0 or amount <= 0:
 		return
-	health -= amount
+	var zone := get_hit_zone(hit_position)
+	last_hit_zone = zone
+	health -= get_zone_damage(amount, zone)
 	if health <= 0:
 		health = 0
 		state = State.DEAD
