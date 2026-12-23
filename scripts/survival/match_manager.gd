@@ -547,6 +547,19 @@ func mutant_leaderboard() -> Array:
 	return mutant_stats.leaderboard() if mutant_stats != null else []
 
 
+## Retira un módulo instalado del arma equipada y lo devuelve al inventario.
+func remove_mod_for_player(slot: String) -> String:
+	if player_data == null or weapon_mods == null:
+		return ""
+	var weapon := String(player_data.inventory.equipped_weapon)
+	if weapon == "":
+		return ""
+	var removed := weapon_mods.remove_mod(weapon, slot, player_data.inventory)
+	if removed != "" and player_link != null:
+		player_link.inventory_changed.emit()
+	return removed
+
+
 func finish() -> void:
 	if state == State.MATCH_RESULTS:
 		return

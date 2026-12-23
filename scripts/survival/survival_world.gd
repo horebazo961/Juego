@@ -77,6 +77,9 @@ func _on_panel_requested(panel: String) -> void:
 	hud.toggle_panel(panel)
 	if game.player_link != null:
 		game.player_link.set_open_panel(hud.current_panel())
+	# El ratón debe liberarse para usar los botones del panel y recapturarse al
+	# cerrarlo (si no, la cámara y el jugador quedan mal controlados).
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if hud.current_panel() != "" else Input.MOUSE_MODE_CAPTURED
 
 
 # ---------------------------------------------------------------------------

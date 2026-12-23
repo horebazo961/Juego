@@ -543,6 +543,25 @@ func update_inventory(data: SurvivorData) -> void:
 		_inventory_box.add_child(_label("Arma equipada: %s · %d balas cargadas" % [
 			SurvivalItemDB.display_name(data.inventory.equipped_weapon),
 			int(data.inventory.loaded_ammo.get(data.inventory.equipped_weapon, 0))], 13, Color(0.85, 0.8, 0.6)))
+	# Módulos instalados en el arma equipada: se pueden retirar (Etapa 20).
+	if data.inventory.equipped_weapon != "" and match_ref != null and match_ref.weapon_mods != null:
+		var mods: Dictionary = match_ref.weapon_mods.mods_of(data.inventory.equipped_weapon)
+		if not mods.is_empty():
+			_inventory_box.add_child(_label("MÓDULOS INSTALADOS", 13, Color(0.85, 0.8, 0.6)))
+			for slot in mods.keys():
+				var mod_row := HBoxContainer.new()
+				mod_row.add_theme_constant_override("separation", 6)
+				var mod_info := _label("%s: %s" % [String(slot), SurvivalItemDB.display_name(String(mods[slot]))], 12)
+				mod_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				mod_row.add_child(mod_info)
+				var remove_btn := Button.new()
+				remove_btn.text = "QUITAR"
+				var slot_id := String(slot)
+				remove_btn.pressed.connect(func():
+					match_ref.remove_mod_for_player(slot_id)
+					update_inventory(match_ref.player_data))
+				mod_row.add_child(remove_btn)
+				_inventory_box.add_child(mod_row)
 	# Objetos cercanos en el mundo: se recogen con un botón real.
 	if match_ref != null:
 		var near: Array = match_ref.near_items()
