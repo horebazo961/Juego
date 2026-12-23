@@ -57,6 +57,12 @@ static func perform(action: String, item_id: String, inv: InventoryComponent, ct
 				return result
 			if ctx.get("needs") != null:
 				(ctx.needs as SurvivalNeeds).apply_effects(effects)
+			# Si la medicina reduce la infección, también trata la etapa de la
+			# infección transmisible (mordidas), no solo la barra numérica.
+			if ctx.get("infection") != null and String(ctx.get("agent_id", "")) != "" \
+					and float(effects.get("infection", 0.0)) < 0.0:
+				(ctx.infection as InfectionSystem).treat(
+					String(ctx.agent_id), clampf(-float(effects.infection) / 40.0, 0.05, 1.0))
 			result.ok = true
 			result.effects = effects
 			result.message = "Usado: %s" % SurvivalItemDB.display_name(item_id)

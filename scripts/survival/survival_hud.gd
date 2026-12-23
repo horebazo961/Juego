@@ -422,6 +422,13 @@ func _process(_delta: float) -> void:
 		if _bars.has(key):
 			(_bars[key].bar as ProgressBar).value = float(entry.value)
 	var flags := pd.needs.status_flags()
+	# Etapa de la infección transmisible (mordidas), no solo la barra numérica.
+	var infection_text := ""
+	if match_ref.infection != null and match_ref.infection.has(pd.id):
+		var stage := match_ref.infection.stage_of(pd.id)
+		if stage > InfectionSystem.Stage.HEALTHY and stage < InfectionSystem.Stage.MUTANT:
+			infection_text = "INFECCIÓN: %s" % InfectionSystem.STAGE_NAMES[stage]
+			flags.push_front(infection_text)
 	_status_label.text = ", ".join(flags) if not flags.is_empty() else "ESTABLE"
 	_timer_label.text = match_ref.timer_text()
 	_state_label.text = match_ref.state_name()

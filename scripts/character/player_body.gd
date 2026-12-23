@@ -47,6 +47,9 @@ func setup(p: CharacterBody3D, fps_camera: Camera3D) -> void:
 	# Visual del arma enganchado al hueso de la mano; si no hay anclaje, al adaptador.
 	weapon_visual = WeaponVisual.new()
 	weapon_visual.name = "VisualDelArma"
+	# El hueso vive bajo un esqueleto escalado (glb_scale): compensar para que el
+	# arma tenga tamaño humano real.
+	weapon_visual.base_scale = 1.0 / maxf(adapter.glb_scale, 0.001)
 	var attachment := adapter.get_weapon_attachment()
 	if attachment != null:
 		weapon_visual.attach_to(attachment)

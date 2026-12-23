@@ -44,6 +44,12 @@ func _run() -> void:
 	game.infection.bite("mut_demo", String(game.survivors.npc_nodes()[0].data.id))
 	game.mutant_stats.record_bite("mut_demo")
 	game.mutant_stats.record_transformation("mut_demo", "npc_demo", "cadena:demo")
+	# El jugador mordido: la etapa se ve en el HUD.
+	game.infection.bite("mut_demo", String(game.player_data.id))
+	game._tick_infection(100.0)
+	for i in range(6):
+		await process_frame
+	await _capture("03_jugador_infectado.png")
 	scene._on_pause_toggle()
 	for i in range(8):
 		await process_frame

@@ -204,6 +204,8 @@ func quick_consume(cat: int) -> bool:
 		return false
 	var effects := data.inventory.consume(best)
 	data.needs.apply_effects(effects)
+	if ctx != null and ctx.has_method("treat_infection"):
+		ctx.treat_infection(data.id, effects)
 	notice.emit("USADO: %s" % SurvivalItemDB.display_name(best).to_upper())
 	inventory_changed.emit()
 	return true
@@ -214,6 +216,8 @@ func quick_medical() -> bool:
 		if data.inventory.has(String(id)):
 			var effects := data.inventory.consume(String(id))
 			data.needs.apply_effects(effects)
+			if ctx != null and ctx.has_method("treat_infection"):
+				ctx.treat_infection(data.id, effects)
 			notice.emit("USADO: %s" % SurvivalItemDB.display_name(String(id)).to_upper())
 			inventory_changed.emit()
 			return true

@@ -334,6 +334,8 @@ func _consume_category(cat: int, label: String) -> void:
 		return
 	var effects := data.inventory.consume(best)
 	data.needs.apply_effects(effects)
+	if ctx != null and ctx.has_method("treat_infection"):
+		ctx.treat_infection(data.id, effects)
 	data.remember("consumo", "%s: %s" % [label, SurvivalItemDB.display_name(best)])
 
 
@@ -343,6 +345,8 @@ func _consume_medical() -> void:
 		if data.inventory.has(id):
 			var effects := data.inventory.consume(id)
 			data.needs.apply_effects(effects)
+			if ctx != null and ctx.has_method("treat_infection"):
+				ctx.treat_infection(data.id, effects)
 			data.remember("consumo", "medicina: %s" % SurvivalItemDB.display_name(id))
 			return
 	_consume_category(SurvivalItemDB.Category.MEDS, "medicina")

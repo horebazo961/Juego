@@ -210,6 +210,7 @@ func _test_match_integration() -> void:
 
 	_test_betrayal_in_match(game)
 	_test_infection_chain(game)
+	_test_treatment_in_match(game)
 	await _test_inventory_in_match(game)
 	await _test_weapons_in_match(game)
 	await _test_performance(game)
@@ -286,6 +287,25 @@ func _test_infection_chain(game: SurvivalMatch) -> void:
 		_check(game.mutant_stats.already_counted("cadena:prueba", id2),
 			"Mutantes: la víctima convertida no puede puntuar de nuevo")
 		_check(game.mutant_leaderboard().size() >= 1, "Mutantes: hay clasificación consultable")
+
+
+## El jugador puede ser mordido, la etapa se refleja en sus síntomas y la
+## medicina la trata antes de la transformación.
+func _test_treatment_in_match(game: SurvivalMatch) -> void:
+	var pid := String(game.player_data.id)
+	game.infection.config.infection_chance = 1.0
+	game.infection.register_mutant("mut_jugador", "cadena:jugador")
+	var bite: Dictionary = game.infection.bite("mut_jugador", pid)
+	_check(bool(bite.infected), "Infección: el jugador puede ser mordido e infectado")
+	game._tick_infection(100.0)
+	_check(float(game.player_data.needs.infection) >= 30.0,
+		"Infección: la etapa aparece como síntoma en las necesidades del jugador")
+	game.player_data.inventory.add("antibiotics", 1, "mapa")
+	var result := game.inventory_action("usar", "antibiotics")
+	_check(bool(result.ok) and game.infection.stage_of(pid) == InfectionSystem.Stage.HEALTHY,
+		"Infección: los antibióticos tratan y curan la infección antes de transformar")
+	_check(float(game.player_data.needs.infection) <= 10.0,
+		"Infección: el tratamiento reduce el síntoma en las necesidades")
 
 
 ## Fuerza el avance de la infección hasta la siguiente transformación y aplica

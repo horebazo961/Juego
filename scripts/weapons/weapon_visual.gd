@@ -14,6 +14,10 @@ var item_id := ""
 var model_path := ""
 var weapon_instance: Node3D
 var last_error := ""
+## Compensación de escala del esqueleto al que se engancha (p. ej. 1/17.3 si
+## el GLB del personaje se escala 17.3 para medir 1,8 m). El arma se modela a
+## escala humana real y hereda la escala del hueso: hay que compensarla.
+var base_scale := 1.0
 var _attachment: Node3D
 
 
@@ -48,7 +52,7 @@ func setup(new_item_id: String) -> bool:
 		last_error = "GLB sin raíz Node3D: %s" % model_path
 		_build_procedural()
 		return false
-	weapon_instance.scale = Vector3.ONE * float(entry.get("scale", 1.0))
+	weapon_instance.scale = Vector3.ONE * float(entry.get("scale", 1.0)) * base_scale
 	weapon_instance.position = entry.get("grip_offset", Vector3.ZERO)
 	add_child(weapon_instance)
 	last_error = ""
@@ -70,6 +74,7 @@ func swap_model(new_path: String) -> bool:
 		last_error = "GLB sin raíz Node3D: %s" % new_path
 		_build_procedural()
 		return false
+	weapon_instance.scale = Vector3.ONE * base_scale
 	model_path = new_path
 	add_child(weapon_instance)
 	last_error = ""

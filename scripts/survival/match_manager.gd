@@ -318,8 +318,38 @@ func on_survivor_eliminated(data: SurvivorData) -> void:
 func _tick_infection(delta: float) -> void:
 	if infection == null or survivors == null:
 		return
+	_sync_infection_needs()
 	for ev in infection.tick(delta):
 		_on_transformation(ev)
+	_sync_infection_needs()
+
+
+## Refleja la etapa de infección en las necesidades (barras y avisos del HUD)
+## solo al alza: el tratamiento es lo único que la baja (y puede curar la etapa).
+func _sync_infection_needs() -> void:
+	for s in survivors.all():
+		var sd := s as SurvivorData
+		if not infection.has(sd.id):
+			continue
+		var stage := infection.stage_of(sd.id)
+		if stage <= InfectionSystem.Stage.HEALTHY or stage >= InfectionSystem.Stage.MUTANT:
+			continue
+		var floor_value: float = [0.0, 10.0, 30.0, 55.0, 80.0][stage]
+		sd.needs.infection = maxf(sd.needs.infection, floor_value)
+
+
+## Medicina consumida por un agente: si el efecto reduce la infección, también
+## hace retroceder su etapa en el InfectionSystem (tratar antes de transformar).
+func treat_infection(agent_id: String, effects: Dictionary) -> bool:
+	var amount := float(effects.get("infection", 0.0))
+	if amount >= 0.0 or infection == null:
+		return false
+	var strength := clampf(-amount / 40.0, 0.05, 1.0)
+	var cured := infection.treat(agent_id, strength)
+	var data := _data_by_id(agent_id)
+	if data != null and cured:
+		data.needs.infection = minf(data.needs.infection, 10.0)
+	return cured
 
 
 func _data_by_id(agent_id: String) -> SurvivorData:
@@ -376,6 +406,8 @@ func inventory_action(action: String, item_id: String) -> Dictionary:
 	var ctx := {
 		"needs": player_data.needs,
 		"weapon_mods": weapon_mods,
+		"infection": infection,
+		"agent_id": player_data.id,
 		"on_drop": func(id: String): _drop_to_world(id),
 		"on_notice": func(text: String): notice.emit(text),
 	}
