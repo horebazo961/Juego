@@ -1,42 +1,90 @@
-# WWII Combat: Legacy Edition — Etapa 08
+# WWII Combat: Legacy Edition
 
-FPS 3D independiente para **Godot 4.3 / 4.8** (GL Compatibility).
+FPS 3D independiente de la Segunda Guerra Mundial para **Godot 4.8** (renderizador GL Compatibility).
+Pensado para hardware modesto: Radeon R7 M440, Intel HD Graphics 620, 4 GB RAM.
 
-## Objetivo de Etapa 08
-Preparar la infraestructura para personajes humanoides GLB (Skeleton3D + AnimationPlayer) manteniendo el fallback 100 % funcional a HumanoidRig procedural de la Etapa 07.
+## Estado actual
 
-- `CharacterAdapter` ahora acepta un path GLB opcional.
-- Si el recurso no existe o falla → se usa el rig procedural (comportamiento idéntico a Etapa 07).
-- Colisiones, IA, señales y combate intactos.
-- Optimizado mentalmente para 4 GB RAM + Intel HD Graphics 620 / Radeon R7 M440.
+Rama de desarrollo `feature/etapa-14-realistic-characters`. Base funcional con:
 
-## Importar y ejecutar
-1. Clona la rama `feature/etapa-08-personajes-glb-low-spec`.
-2. Abre en Godot 4.8 (Import → `project.godot`).
-3. Ejecuta **F5** (`scenes/main.tscn`) — enemigos siguen usando HumanoidRig hasta que se añada un GLB.
-4. Para inspeccionar el rig procedural: `scenes/tests/rig_preview.tscn` → **F6**.
+| Sistema | Estado |
+|---|---|
+| Cámara FPS 360° con respuesta directa al ratón | Funcional |
+| Movimiento, salto, agacharse, pausa y reinicio | Funcional |
+| Arsenal del jugador (Kar98k, Garand, MP40, M1911, granadas) | Funcional |
+| Mundo sectorial de 10 zonas conectadas | Funcional |
+| Suministros, inventario y mejoras de armas | Funcional |
+| IA con 5 clases, percepción, cobertura y escuadrón | Funcional |
+| Audio bélico procedural y recargas sincronizadas | Funcional |
+| Personajes GLB con esqueleto, skin y animaciones | Parcial (ver limitaciones) |
+
+## Ejecutar
+
+1. Abre `project.godot` con Godot 4.8.
+2. **F5** ejecuta `scenes/main.tscn`.
+3. Para inspeccionar el rig procedural: `scenes/tests/rig_preview.tscn` (**F6**).
 
 ## Controles
-WASD mover · Ratón mirar · Clic disparar · R recargar · Shift correr · Esc liberar ratón · N siguiente misión.
+
+WASD mover · Ratón mirar · Clic disparar · Clic derecho apuntar · R recargar ·
+E recoger · G granada · 1-5 arma · Espacio saltar · Ctrl agacharse · Shift correr ·
+N siguiente misión · Esc pausa · F5 reiniciar.
+
+## Pruebas
+
+Cada suite es un script de Godot que termina imprimiendo `RESULTADO ...` y devuelve
+código de salida 0 si todo pasa:
+
+```text
+Godot_v4.8-stable_win64_console.exe --headless --path . --fixed-fps 60 --script res://tests/<suite>.gd
+```
+
+| Suite | Pruebas |
+|---|---|
+| `tests/test_etapa_08.gd` | 101 |
+| `tests/test_camera_360.gd` | 25 |
+| `tests/test_etapa_10.gd` | 79 |
+| `tests/test_etapa_11.gd` | 53 |
+| `tests/test_etapa_12.gd` | 42 |
+| `tests/test_etapa_13.gd` | 44 |
+| `tests/test_etapa_14.gd` | 76 |
+| **Total** | **420** |
 
 ## Estructura
-```
+
+```text
 scripts/
   player.gd, enemy.gd, world.gd
-  character/humanoid_rig.gd, character_adapter.gd, rig_preview.gd
-scenes/main.tscn, scenes/tests/rig_preview.tscn
-docs/ETAPA_07_PERSONAJES_3D.md, docs/ETAPA_08_PERSONAJES_GLB.md, docs/BLENDER_GLB_PIPELINE.md
-assets/models/   # colocar aquí GLB licenciados (ver README interno)
+  world/     sector_config, sector_manager, level_builder, spawn_manager, mission_manager, loot_manager
+  items/     item_db, pickup, inventory
+  ai/        enemy_class, squad_coordinator
+  weapons/   weapon_system, weapon_models, weapon_stats, grenade_projectile
+  audio/     sfx, war_ambience
+  character/ humanoid_rig, character_adapter, character_model_db, bone_resolver, first_person_arms
+  ui/        hud, game_settings
+assets/models/characters/   modelos GLB licenciados (ver README interno)
+assets/audio/               reservado para audio con licencia verificada
+docs/                       documentación por etapa
+tests/                      suites automáticas
+tools/                      auditoría de assets
 ```
 
-## Conservado de etapas anteriores
-Movimiento FPS, cámara, disparo, recarga, munición, salud, IA, misiones, HUD, CharacterAdapter como punto de integración, HumanoidRig como fallback.
+## Licencias de activos
+
+Solo modelos con licencia **CC0** (o equivalente que permita uso comercial y modificación).
+Registro en `assets/models/characters/README.md` y `docs/AUDIO_ASSET_LICENSES.md`.
+Todo el audio es procedural y original del proyecto.
 
 ## Limitaciones actuales
-- No hay binarios GLB en el repositorio todavía (se documentan recursos CC0 recomendados).
-- Animaciones GLB mínimas: idle / walk / death.
-- Jugador = solo cámara + arma procedural.
-- Sin audio espacial ni efectos avanzados.
+
+- Solo hay un modelo humanoide verificado (Gobkit Rifleman, CC0) para la facción AXIS;
+  ALLIED usa el rig procedural de fallback.
+- Los GLB solo traen 7 clips (`Idle`, `Walk`, `Run`, `Attack`, `Hit`, `Death`, `Special`):
+  los estados `aim`, `crouch`, `crouch_walk`, `sprint`, `reload`, `switch` y `grenade`
+  usan el clip más próximo documentado en `docs/ETAPA_14_PERSONAJES_3D_REALISTAS.md`.
+- Los brazos en primera persona son una representación geométrica provisional.
 
 ## Hardware objetivo
-GL Compatibility obligatorio. Resolución de prueba recomendada 960×540. Medir siempre CPU/GPU/RAM/FPS en la laptop real.
+
+GL Compatibility obligatorio. Medir siempre FPS, tiempo de frame y RAM en el equipo
+real antes de dar por alcanzado un objetivo de rendimiento.

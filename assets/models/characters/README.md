@@ -16,12 +16,19 @@ Documentar siempre en este archivo o en docs/ETAPA_08_PERSONAJES_GLB.md:
 **Etapa 08.1:** soldado **Rifleman de Gobkit (CC0)** incorporado, validado e integrado en los
 enemigos AXIS de `main.tscn`. El fallback `HumanoidRig` sigue activo para facciones sin modelo.
 
+**Etapa 14:** registro por facción y clase (`CharacterModelDB`), resolución de huesos por
+pesos del skin (`BoneResolver`), anclaje del arma al hueso de la mano y máquina de estados
+de 13 animaciones lógicas. Documentación completa en `docs/ETAPA_14_PERSONAJES_3D_REALISTAS.md`.
+
 | Estado | Elemento |
 |---|---|
-| IMPLEMENTADO · INTEGRADO · PROBADO · VALIDADO | `Rifleman.glb` como enemigo AXIS por defecto |
+| IMPLEMENTADO · INTEGRADO · PROBADO | `Rifleman.glb` como modelo AXIS de las 5 clases |
+| IMPLEMENTADO · PROBADO | Mapeo de huesos por datos (cabeza, columna, manos) y arma anclada |
+| IMPLEMENTADO · PROBADO | 13 estados lógicos con alternativas documentadas |
 | PENDIENTE | Modelo aliado (ALLIED usa fallback procedural) |
-| PENDIENTE | Variantes alemanas (oficial, ametrallador, francotirador, sanitario…) |
-| PENDIENTE | Clip `Aim` propio (el estado AIM usa `Idle` como alternativa) |
+| PENDIENTE | Variantes de malla por clase (hoy comparten Rifleman) |
+| PENDIENTE | Clips `Aim`, `Crouch`, `Reload`, `Throw` propios |
+| NO USADO | `ReconScout.glb`: mismo rig y clips, pero licencia no verificada
 
 ## Registro de assets
 

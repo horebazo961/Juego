@@ -15,7 +15,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 [application]
 
 config/name="WWII Combat - Legacy Edition"
-config/description="FPS 3D independiente. Etapa 07: Skeleton3D humanoid procedural + combat legacy."
+config/description="FPS 3D independiente de la Segunda Guerra Mundial. Etapas 10-14: mundo sectorial, suministros, IA táctica, audio bélico y sistema de personajes 3D."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.svg"
@@ -34,3 +34,10 @@ window/size/viewport_height=720
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
+
+[wwii]
+
+; Distancias en metros del sistema de personajes (CharacterAdapter).
+characters/lod_distance=42.0
+characters/shadow_distance=28.0
+
