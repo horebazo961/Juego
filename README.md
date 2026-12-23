@@ -5,7 +5,7 @@ Pensado para hardware modesto: Radeon R7 M440, Intel HD Graphics 620, 4 GB RAM.
 
 ## Estado actual
 
-Rama de desarrollo `feature/etapa-16-postapocalyptic-survival`. Base funcional con:
+Rama de desarrollo `feature/etapa-17-open-world-survival`. Base funcional con:
 
 | Sistema | Estado |
 |---|---|
@@ -19,6 +19,8 @@ Rama de desarrollo `feature/etapa-16-postapocalyptic-survival`. Base funcional c
 | Personajes GLB con esqueleto, skin y animaciones | Parcial (ver limitaciones) |
 | Integración de personajes con combate, armas y cámara | Funcional (Etapa 15) |
 | Modo supervivencia postapocalíptico (10 supervivientes, mutantes, necesidades, fabricación, puntuación) | Jugable v1 (Etapa 16) |
+| Mundo abierto: loot contextual por POI, audio interactivo y sistema acústico para la IA | Funcional (Etapa 17) |
+| IA autónoma de supervivientes: percepción visual/acústica, memoria, cobertura, alianzas | Funcional (Etapa 17) |
 
 ## Ejecutar
 
@@ -58,8 +60,9 @@ Godot_v4.8-stable_win64_console.exe --headless --path . --fixed-fps 60 --script 
 | `tests/test_etapa_13.gd` | 44 |
 | `tests/test_etapa_14.gd` | 76 |
 | `tests/test_etapa_15.gd` | 54 |
-| `tests/test_etapa_16.gd` | 80 |
-| **Total** | **554** |
+| `tests/test_etapa_16.gd` | 82 |
+| `tests/test_etapa_17.gd` | 74 |
+| **Total** | **630** |
 
 ## Estructura
 
@@ -70,10 +73,11 @@ scripts/
   items/     item_db, pickup, inventory
   ai/        enemy_class, squad_coordinator
   weapons/   weapon_system, weapon_models, weapon_stats, grenade_projectile
-  audio/     sfx, war_ambience
+  audio/     sfx, war_ambience, audio_manager
   character/ humanoid_rig, character_adapter, character_model_db, bone_resolver, first_person_arms, player_body
   survival/  config, item_db, inventario, necesidades, relaciones, generador de mundo, NPC/IA,
-             mutantes, entorno/clima, fabricación, modificaciones, puntuación, partida, HUD y escena
+             mutantes, entorno/clima, fabricación, modificaciones, puntuación, partida, HUD,
+             escena y sistema acústico compartido
   ui/        hud, game_settings
 assets/models/characters/   modelos GLB licenciados (ver README interno)
 assets/audio/               reservado para audio con licencia verificada
@@ -107,6 +111,10 @@ Todo el audio es procedural y original del proyecto.
   armas-artefacto modificables se gestionan en el inventario, no sustituyen al
   `WeaponSystem`. Sin modelos propios de mutante ni de NPC aliado.
 - El informe completo de la Etapa 16 está en `docs/ETAPA_16_INFORME_FINAL.md`.
+- Modo mundo abierto (Etapa 17): el mundo reutiliza la geometría de los 10 sectores y lo
+  procedural por semilla es el contenido (POIs, loot, contaminación, clima, apariciones).
+  No hay multijugador online (un jugador humano + 9 NPC), ni guardado desde menú, ni fauna.
+  El informe completo está en `docs/ETAPA_17_INFORME_FINAL.md`.
 
 ## Hardware objetivo
 
