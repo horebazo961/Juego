@@ -28,6 +28,8 @@ var inventory := Inventory.new()
 var nearby_pickups: Array = []
 ## Etapa 14: brazos visibles en primera persona.
 var fp_arms: FirstPersonArms
+## Etapa 15: cuerpo humanoide en tercera persona (oculto a la cámara FPS).
+var body: PlayerBody
 var _sfx: AudioStreamPlayer
 var _step_accum := 0.0
 ## Rayo que evita que la cámara atraviese muros (se pega a la pared si hay una detrás).
@@ -128,6 +130,12 @@ func _ready():
 	fp_arms.name="BrazosPrimeraPersona"
 	camera.add_child(fp_arms)
 	fp_arms.setup(camera,weapon_system)
+	# Etapa 15: cuerpo humanoide completo, sincronizado con la cámara pero invisible
+	# para ella (la cámara FPS no depende de las animaciones del cuerpo).
+	body=PlayerBody.new()
+	body.name="CuerpoDelJugador"
+	add_child(body)
+	body.setup(self,camera)
 	_sfx=AudioStreamPlayer.new()
 	_sfx.bus="Master"
 	add_child(_sfx)
@@ -226,6 +234,8 @@ func _physics_process(delta):
 	if dir: bob+=delta*9
 	var fall_speed:=velocity.y
 	move_and_slide()
+	# Cuerpo en tercera persona: sigue el yaw de la cámara y el movimiento real.
+	if body: body.sync(delta)
 
 	# --- Inmersión de cámara: inclinación al desplazarse y hundimiento al caer ---
 	if is_on_floor() and not _was_on_floor:
@@ -262,7 +272,7 @@ func shoot():
 func reload_gun():
 	if weapon_system: weapon_system.start_reload()
 
-func take_damage(amount):
+func take_damage(amount, _hit_position=null):
 	if health<=0: return
 	health=maxi(0,health-amount)
 	health_changed.emit(health)
@@ -272,7 +282,10 @@ func take_damage(amount):
 		_sfx.pitch_scale=1.0
 		_sfx.volume_db=-6.0
 		_sfx.play()
-	if health==0: died.emit()
+	if health==0:
+		# Cuerpo en tercera persona: animación de muerte + cámara de muerte.
+		if body: body.enter_death_view()
+		died.emit()
 
 func is_dead() -> bool:
 	return health<=0
