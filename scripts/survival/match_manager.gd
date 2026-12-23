@@ -23,6 +23,17 @@ enum State { MAIN_MENU, WORLD_GENERATION, MATCH_START, ACTIVE_MATCH, FINAL_SURVI
 
 const PLAYER_SCRIPT := "res://scripts/player.gd"
 
+## Arma del inventario de supervivencia → arma del sistema FPS (modelo y animación).
+## Las armas sin equivalente FPS quedan desarmadas (p. ej. el cuchillo).
+const SURVIVAL_TO_FPS_WEAPON: Dictionary = {
+	"rifle_survival": "kar98k",
+	"pistol_survival": "pistol",
+	"shotgun_survival": "garand",
+}
+## Arma FPS mostrada actualmente ("" = desarmado).
+var _fps_weapon := ""
+var _reserve_before_reload := 0
+
 var state := State.MAIN_MENU
 var duration_minutes := SurvivalConfig.DEFAULT_DURATION_MIN
 var time_left := 0.0
@@ -105,6 +116,8 @@ func _reset_systems() -> void:
 	player = null
 	player_link = null
 	player_data = null
+	_fps_weapon = ""
+	_reserve_before_reload = 0
 	sector_manager = null
 	results = []
 	_minute_accum = 0.0
@@ -208,6 +221,7 @@ func start_match(duration: int = SurvivalConfig.DEFAULT_DURATION_MIN, seed_in: i
 	player.add_child(player_link)
 	player_link.setup(player, player_data, self)
 	player_link.notice.connect(func(t: String): notice.emit(t))
+	_connect_weapon_bridge()
 
 	# Colocar al jugador en un punto válido cuando el sector esté construido.
 	_place_player_at_spawn.call_deferred(start_spawn)
@@ -309,6 +323,93 @@ func on_survivor_eliminated(data: SurvivorData) -> void:
 	survivors_changed.emit(survivors.alive_count())
 	if survivors.alive_count() <= 1 and is_active():
 		finish()
+
+
+# ---------------------------------------------------------------------------
+# Puente arma FPS ↔ inventario de supervivencia (Etapa 19)
+# ---------------------------------------------------------------------------
+
+func _connect_weapon_bridge() -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	var ws: WeaponSystem = player.weapon_system
+	if ws == null:
+		return
+	ws.shot_fired.connect(_on_fps_shot)
+	ws.reload_started.connect(_on_fps_reload_started)
+	ws.reload_finished.connect(_on_fps_reload_finished)
+	player_link.inventory_changed.connect(sync_player_weapon)
+	sync_player_weapon(true)
+
+
+## El arma utilizable (y su munición) sale del inventario: sin arma equipada no
+## hay arma, y las teclas 1-5 no regalan armas. `force` reaplica el estado.
+func sync_player_weapon(force: bool = false) -> void:
+	if player == null or not is_instance_valid(player) or player_data == null:
+		return
+	var ws: WeaponSystem = player.weapon_system
+	if ws == null:
+		return
+	var equipped := String(player_data.inventory.equipped_weapon)
+	var fps_id := String(SURVIVAL_TO_FPS_WEAPON.get(equipped, ""))
+	if equipped == "" or fps_id == "":
+		if _fps_weapon != "" or force:
+			ws.set_armed(false)
+			_fps_weapon = ""
+		return
+	if fps_id != _fps_weapon or force:
+		ws.set_armed(true, fps_id)
+		_fps_weapon = fps_id
+	if not ws.is_reloading():
+		var loaded := int(player_data.inventory.loaded_ammo.get(equipped, 0))
+		var total := int(player_data.inventory.ammo_for(equipped))
+		ws.sync_ammo(loaded, maxi(0, total - loaded))
+
+
+## Cada disparo se refleja en el cargador del inventario.
+func _on_fps_shot() -> void:
+	var equipped := String(player_data.inventory.equipped_weapon) if player_data != null else ""
+	if equipped == "" or player == null:
+		return
+	player_data.inventory.loaded_ammo[equipped] = int(player.weapon_system.get_ammo())
+
+
+func _on_fps_reload_started(_duration: float) -> void:
+	_reserve_before_reload = int(player.weapon_system.get_reserve()) if player != null else 0
+
+
+## Al terminar la recarga, la munición transferida sale del inventario.
+func _on_fps_reload_finished() -> void:
+	var equipped := String(player_data.inventory.equipped_weapon) if player_data != null else ""
+	if equipped == "" or player == null:
+		return
+	var ws: WeaponSystem = player.weapon_system
+	var spent := _reserve_before_reload - int(ws.get_reserve())
+	if spent > 0:
+		var left := _consume_ammo_items(equipped, spent)
+		if left < 0:
+			# La caja de munición trae más balas de las gastadas: las sobrantes
+			# vuelven a la reserva, nunca se pierden.
+			ws.add_reserve(ws.get_weapon_id(), -left)
+	player_data.inventory.loaded_ammo[equipped] = int(ws.get_ammo())
+
+
+## Retira del inventario los objetos de munición gastados en una recarga.
+## Devuelve las balas que faltan por cubrir (negativo = sobrantes).
+func _consume_ammo_items(weapon_id: String, rounds: int) -> int:
+	var inv := player_data.inventory
+	var left := rounds
+	for id in inv.slots.keys():
+		if left <= 0:
+			break
+		var it := SurvivalItemDB.get_item(String(id))
+		if String(it.get("ammo_for", "")) != weapon_id:
+			continue
+		var per := maxi(1, int(it.get("amount", 1)))
+		while left > 0 and inv.has(String(id)):
+			inv.remove(String(id), 1)
+			left -= per
+	return left
 
 
 # ---------------------------------------------------------------------------

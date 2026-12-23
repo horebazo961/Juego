@@ -43,7 +43,6 @@ func setup(p: CharacterBody3D, fps_camera: Camera3D) -> void:
 	add_child(adapter)
 	adapter.setup(player, HumanoidRig.Faction.AXIS, 1.0, String(entry.get("path", "")), "rifleman")
 	adapter.set_lod_target(player)
-	_apply_body_layer(adapter)
 	# Visual del arma enganchado al hueso de la mano; si no hay anclaje, al adaptador.
 	weapon_visual = WeaponVisual.new()
 	weapon_visual.name = "VisualDelArma"
@@ -55,6 +54,9 @@ func setup(p: CharacterBody3D, fps_camera: Camera3D) -> void:
 		weapon_visual.attach_to(attachment)
 	else:
 		adapter.add_child(weapon_visual)
+	# La capa del cuerpo se aplica al FINAL para incluir también el arma de la
+	# mano: en primera persona no debe tapar la cámara (arma FPS aparte).
+	_apply_body_layer(adapter)
 	if view_camera != null:
 		exclude_from_camera(view_camera)
 	_create_death_camera()

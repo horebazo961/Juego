@@ -211,6 +211,7 @@ func _test_match_integration() -> void:
 	_test_betrayal_in_match(game)
 	_test_infection_chain(game)
 	_test_treatment_in_match(game)
+	_test_fps_weapon_bridge(game)
 	await _test_inventory_in_match(game)
 	await _test_weapons_in_match(game)
 	await _test_performance(game)
@@ -322,6 +323,38 @@ func _force_transformations(game: SurvivalMatch) -> Array:
 	return out
 
 
+## El sistema FPS de armas está gobernado por el inventario: sin arma equipada
+## no se puede usar ninguna, y la munición sale del inventario.
+func _test_fps_weapon_bridge(game: SurvivalMatch) -> void:
+	var ws: WeaponSystem = game.player.weapon_system if game.player != null else null
+	_check(ws != null, "Armas FPS: el jugador tiene el sistema de armas")
+	if ws == null:
+		return
+	_check(not ws._enabled, "Armas FPS: sin arma en el inventario el jugador no empieza armado")
+	_check(ws._available.is_empty(), "Armas FPS: no hay armas disponibles de regalo")
+	var inv := game.player_data.inventory
+	inv.add("rifle_survival", 1, "mapa")
+	inv.equip("rifle_survival")
+	game.sync_player_weapon(true)
+	_check(ws._enabled and ws.get_weapon_id() == "kar98k",
+		"Armas FPS: equipar el fusil habilita el arma correspondiente")
+	_check(not ws.select_weapon(1), "Armas FPS: las teclas de arma no dan armas que no tienes")
+	inv.loaded_ammo["rifle_survival"] = 5
+	game.sync_player_weapon(true)
+	var before := ws.get_ammo()
+	ws.try_fire()
+	_check(ws.get_ammo() == before - 1 and int(inv.loaded_ammo["rifle_survival"]) == before - 1,
+		"Armas FPS: el disparo descuenta del inventario")
+	inv.add("ammo_rifle", 2, "mapa")
+	game.sync_player_weapon()
+	ws.start_reload()
+	ws._finish_reload()
+	_check(int(inv.loaded_ammo["rifle_survival"]) == ws.get_ammo(),
+		"Armas FPS: la recarga se refleja en el inventario")
+	game.inventory_action("desequipar", "rifle_survival")
+	_check(not ws._enabled, "Armas FPS: al desequipar el sistema queda desarmado")
+
+
 func _test_inventory_in_match(game: SurvivalMatch) -> void:
 	var inv := game.player_data.inventory
 	inv.add("canned_food", 1, "mapa")
@@ -334,6 +367,7 @@ func _test_inventory_in_match(game: SurvivalMatch) -> void:
 	inv.add("scope_old", 1, "mapa")
 	result = game.inventory_action("equipar", "rifle_survival")
 	_check(bool(result.ok) and inv.equipped_weapon == "rifle_survival", "Inventario: equipar un arma")
+	inv.loaded_ammo["rifle_survival"] = 0
 	result = game.inventory_action("recargar", "rifle_survival")
 	_check(bool(result.ok) and int(inv.loaded_ammo.get("rifle_survival", 0)) > 0, "Inventario: recargar")
 	result = game.inventory_action("modificar", "scope_old")

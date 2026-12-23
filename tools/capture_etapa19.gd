@@ -25,6 +25,9 @@ func _run() -> void:
 		return
 	# Inventario con objetos reales para el panel interactivo.
 	var inv := game.player_data.inventory
+	for i in range(20):
+		await process_frame
+	await _capture("00_inicio_sin_armas.png")
 	inv.add("canned_food", 2, "mapa")
 	inv.add("bandage", 1, "mapa")
 	inv.add("rifle_survival", 1, "mapa")

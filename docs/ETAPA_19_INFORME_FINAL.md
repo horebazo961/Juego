@@ -59,7 +59,7 @@ acciones de inventario ejecutables y visual de arma independiente. Ver
 - **Infección:** etapas, incubación, síntomas, transformación, tratamiento previo, cadena heredada y propagación NPC → mutante → NPC; registro de quién infectó a quién.
 - **Puntuación de mutantes:** mordidas, infecciones, transformaciones y conversiones por eventos únicos; tabla de clasificación visible en la pausa.
 - **Inventario funcional:** usar, equipar, desequipar, recargar, instalar módulo, soltar al mundo, info, recoger objetos cercanos y fabricar.
-- **Armas:** el modelo visible (GLB) se sustituye sin tocar estadísticas ni disparo; primera arma completa producida con Blender.
+- **Armas:** el modelo visible (GLB) se sustituye sin tocar estadísticas ni disparo; primera arma completa producida con Blender. El sistema FPS queda conectado al inventario: sin arma equipada no hay arma (ni teclas que la regalen) y la munición se descuenta del inventario al disparar y recargar.
 - **Red:** contrato de autoridad del servidor, sobre de mensaje y validación; sin multijugador real.
 
 ## 5. Funcionalidades pendientes
@@ -72,7 +72,7 @@ acciones de inventario ejecutables y visual de arma independiente. Ver
 
 ## 6. Pruebas ejecutadas
 
-`tests/test_etapa_19.gd` → **76/76 pasadas**.
+`tests/test_etapa_19.gd` → **88/88 pasadas**.
 
 | Bloque | Cobertura | Resultado |
 |---|---|---|
@@ -86,15 +86,15 @@ acciones de inventario ejecutables y visual de arma independiente. Ver
 ## 7. Logs de resultados
 
 ```
-RESULTADO ETAPA 19: 76 pasadas, 0 fallidas
-[INFO] partida con sistemas nuevos: 6.58 ms/frame; 8 NPC vivos, 4 mutantes
+RESULTADO ETAPA 19: 88 pasadas, 0 fallidas
+[INFO] partida con sistemas nuevos: 3.21 ms/frame; 8 NPC vivos, 4 mutantes
 ```
 
 Regresión completa (12 suites, 726 pruebas):
 
 | Suite | Resultado |
 |---|---|
-| 08.1 / 10 / 11 / 12 / 13 / 14 / 15 / 16 / 17 / 18 / 19 | todas en verde (101, 79, 53, 42, 44, 76, 54, 82, 79, 15, 76) |
+| 08.1 / 10 / 11 / 12 / 13 / 14 / 15 / 16 / 17 / 18 / 19 | todas en verde (101, 79, 53, 42, 44, 76, 54, 82, 79, 15, 88) |
 | cámara 360 | **24/25 · 1 FAIL de microbenchmark** |
 
 El fallo de cámara es `Rendimiento: menos de 50 us por evento de ratón`: midió

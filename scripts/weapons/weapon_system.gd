@@ -324,8 +324,17 @@ func get_crosshair_gap() -> float:
 	return clampf(4.0 + pixels, 4.0, 46.0)
 
 
+## Armas que se pueden seleccionar. En la campaña, todas; en supervivencia solo
+## la equipada desde el inventario (Etapa 19).
+var _available: Array = WEAPON_ORDER.duplicate()
+
 func select_weapon(index: int) -> bool:
+	# Sin arma utilizable (modo supervivencia sin arma equipada) no se cambia.
+	if not _enabled:
+		return false
 	index = clampi(index, 0, WEAPON_ORDER.size() - 1)
+	if not _available.has(WEAPON_ORDER[index]):
+		return false
 	if _switching or index == _index or _throw_active:
 		return false
 	if _reloading:
@@ -353,9 +362,47 @@ func set_enabled(value: bool) -> void:
 		_cancel_reload()
 
 
+## Arma utilizable o no, con el modelo FPS correspondiente (Etapa 19).
+## Desarmado oculta todos los modelos: el jugador no lleva arma «de serie».
+func set_armed(armed: bool, weapon_id: String = "") -> void:
+	set_enabled(armed)
+	if not armed:
+		_available = []
+		for id in _models.keys():
+			_models[id].root.visible = false
+		weapon_changed.emit("DESARMADO")
+		return
+	if weapon_id != "" and WEAPON_ORDER.has(weapon_id):
+		# Solo esta arma está disponible: las teclas 1-5 no dan armas gratis.
+		_available = [weapon_id]
+		_switching = false
+		_throw_active = false
+		_index = WEAPON_ORDER.find(weapon_id)
+		_current_id = weapon_id
+		if _current_id != "grenade":
+			_previous_gun_index = _index
+		_apply_weapon_visible()
+		weapon_changed.emit(get_weapon_name())
+
+
+func is_armed() -> bool:
+	return _enabled
+
+
+## Sincroniza el cargador y la reserva con el inventario de supervivencia.
+func sync_ammo(mag: int, reserve: int) -> void:
+	if _models.is_empty():
+		return
+	_ammo[_current_id] = maxi(0, mag)
+	_reserve[_current_id] = maxi(0, reserve)
+	ammo_changed.emit(get_ammo(), get_reserve())
+
+
 ## Lanza una granada sin cambiar de arma de forma permanente (tecla G).
 func quick_throw() -> bool:
-	if not _enabled or _switching or _throw_active or _reloading or _cooldown > 0.0:
+	if not _enabled or not _available.has("grenade"):
+		return false
+	if _switching or _throw_active or _reloading or _cooldown > 0.0:
 		return false
 	if int(_ammo["grenade"]) <= 0:
 		_cooldown = 0.25
@@ -410,11 +457,11 @@ func _store_rest_positions(d: Dictionary) -> void:
 
 func _apply_weapon_visible() -> void:
 	for id in _models.keys():
-		_models[id].root.visible = (id == _current_id)
+		_models[id].root.visible = _enabled and (id == _current_id)
 
 
 func start_reload() -> bool:
-	if _reloading or _switching or _throw_active or is_grenade():
+	if not _enabled or _reloading or _switching or _throw_active or is_grenade():
 		return false
 	var cfg: Dictionary = WEAPON_CONFIG[_current_id]
 	var mag := get_mag_capacity(_current_id)

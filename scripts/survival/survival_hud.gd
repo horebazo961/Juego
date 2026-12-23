@@ -443,7 +443,7 @@ func _process(_delta: float) -> void:
 	_env_label.text = match_ref.environment.summary() if match_ref.environment != null else ""
 	if match_ref.player != null and is_instance_valid(match_ref.player) and match_ref.player.weapon_system != null:
 		var ws: WeaponSystem = match_ref.player.weapon_system
-		_weapon_label.text = "%s\n%d / %d" % [ws.get_weapon_name().to_upper(), ws.get_ammo(), ws.get_reserve()]
+		_weapon_label.text = "%s\n%d / %d" % [ws.get_weapon_name().to_upper(), ws.get_ammo(), ws.get_reserve()] if ws.is_armed() else "DESARMADO"
 	_weight_label.text = "%.1f / %.1f kg · %d objetos" % [pd.inventory.used_weight(), pd.inventory.effective_capacity(), pd.inventory.slots.size()]
 	_prompt_label.text = match_ref.player_link.get_interaction_text() if match_ref.player_link != null else ""
 	var threat = match_ref.mutants.nearest(pd.agent.global_position, 20.0) if match_ref.mutants != null and pd.agent != null else null
