@@ -40,4 +40,5 @@ renderer/rendering_method="gl_compatibility"
 ; Distancias en metros del sistema de personajes (CharacterAdapter).
 characters/lod_distance=42.0
 characters/shadow_distance=28.0
+characters/offscreen_distance=12.0
 

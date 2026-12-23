@@ -125,15 +125,34 @@ var lod_distance := 42.0
 var shadow_distance := 28.0
 var _lod_accum := 0.0
 var _lod_paused := false
+var _lod_offscreen := false
 var _anim_speed := 1.0
+## Distancia mínima para pausar la animación por estar fuera del frustum.
+var offscreen_distance := 12.0
 ## Últimos datos de movimiento (para recalcular la locomoción al agacharse/esprintar).
 var _last_speed := 0.0
 var _last_on_floor := true
+## Cachés compartidas entre todas las instancias (Etapa 15): materiales y modelos
+## de arma se construyen una vez y se reutilizan; los recursos de malla se comparten.
+static var _shared_materials: Dictionary = {}
+static var _prop_cache: Dictionary = {}
+
+
+## Libera las cachés compartidas (al cerrar el mundo) para no dejar recursos vivos.
+## Los nodos en caché no están en el árbol: hay que liberarlos a mano.
+static func clear_caches() -> void:
+	for key in _prop_cache.keys():
+		var cached = _prop_cache[key]
+		if cached is Node and is_instance_valid(cached):
+			(cached as Node).free()
+	_prop_cache.clear()
+	_shared_materials.clear()
 
 
 func _ready() -> void:
 	lod_distance = float(ProjectSettings.get_setting("wwii/characters/lod_distance", 42.0))
 	shadow_distance = float(ProjectSettings.get_setting("wwii/characters/shadow_distance", 28.0))
+	offscreen_distance = float(ProjectSettings.get_setting("wwii/characters/offscreen_distance", 12.0))
 	set_process(true)
 
 
@@ -452,18 +471,37 @@ func _weapon_units_per_meter() -> float:
 	return 1.0
 
 
+## Material compartido por clave: una sola instancia por color/estilo en todo el juego.
+static func _shared_material(key: String, color: Color, metallic: float = 0.0, roughness: float = 0.8) -> StandardMaterial3D:
+	if _shared_materials.has(key):
+		return _shared_materials[key] as StandardMaterial3D
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.metallic = metallic
+	mat.roughness = roughness
+	_shared_materials[key] = mat
+	return mat
+
+
+## El modelo del arma se compone una vez por clase y escala; cada enemigo recibe
+## un duplicado que comparte los recursos de malla y material (Etapa 15).
 func _build_weapon_prop(preferred_class: String) -> Node3D:
-	var profile := CharacterModelDB.get_weapon_profile(preferred_class)
 	var k := _weapon_units_per_meter()
+	var key := "%s|%d" % [preferred_class, int(round(k * 1000.0))]
+	if _prop_cache.has(key):
+		var cached: Node3D = _prop_cache[key]
+		return cached.duplicate() as Node3D
+	var built := _compose_weapon_prop(preferred_class, k)
+	_prop_cache[key] = built.duplicate()
+	return built
+
+
+func _compose_weapon_prop(preferred_class: String, k: float) -> Node3D:
+	var profile := CharacterModelDB.get_weapon_profile(preferred_class)
 	var root := Node3D.new()
 	root.name = "ArmaDelEnemigo"
-	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color(0.30, 0.20, 0.12)
-	wood.roughness = 0.82
-	var metal := StandardMaterial3D.new()
-	metal.albedo_color = Color(0.13, 0.13, 0.14)
-	metal.metallic = 0.55
-	metal.roughness = 0.45
+	var wood := _shared_material("gun_wood", Color(0.30, 0.20, 0.12), 0.0, 0.82)
+	var metal := _shared_material("gun_metal", Color(0.13, 0.13, 0.14), 0.55, 0.45)
 	var length := float(profile.length) * k
 	var barrel := float(profile.barrel) * k
 	# Culata (madera) detrás de la mano.
@@ -520,6 +558,26 @@ func get_bone_map() -> Dictionary:
 	return bone_map
 
 
+## Posición global de un hueso lógico ("head", "spine", "weapon_hand"...).
+## Vector3.ZERO si no hay esqueleto o el hueso no se identificó.
+func get_bone_world_position(key: String) -> Vector3:
+	if skeleton == null or not bone_map.has(key):
+		return Vector3.ZERO
+	var idx := int(bone_map[key])
+	if idx < 0 or idx >= skeleton.get_bone_count():
+		return Vector3.ZERO
+	return skeleton.global_transform * skeleton.get_bone_global_pose(idx).origin
+
+
+## Posición global de la cabeza (para zonas de impacto). Cae a la parte alta de
+## la cápsula si el modelo no expone esqueleto.
+func get_head_world_position() -> Vector3:
+	var p := get_bone_world_position("head")
+	if p != Vector3.ZERO:
+		return p
+	return global_position + Vector3(0.0, 1.65, 0.0)
+
+
 func has_weapon_attachment() -> bool:
 	return weapon_attachment != null and is_instance_valid(weapon_attachment)
 
@@ -544,13 +602,31 @@ func _update_lod(delta: float) -> void:
 	if lod_target == null or not is_instance_valid(lod_target) or anim_player == null:
 		return
 	var d := global_position.distance_to(lod_target.global_position)
-	var should_pause := d > lod_distance
+	# Fuera del frustum de la cámara del jugador (y no muy cerca) también se
+	# pausa la animación: no se gasta CPU en personajes que no se ven.
+	var camera := _resolve_view_camera()
+	var offscreen := camera != null and not camera.is_position_in_frustum(global_position + Vector3(0.0, 1.0, 0.0))
+	_lod_offscreen = offscreen
+	var should_pause := d > lod_distance or (offscreen and d > offscreen_distance)
 	if should_pause != _lod_paused:
 		_lod_paused = should_pause
 		_apply_playback_speed()
 	if skinned_mesh:
 		skinned_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if d > shadow_distance \
 			else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+
+## Cámara del jugador (el objetivo LOD suele ser el jugador y expone `camera`).
+func _resolve_view_camera() -> Camera3D:
+	if lod_target != null and is_instance_valid(lod_target):
+		var cam = lod_target.get("camera")
+		if cam is Camera3D and (cam as Camera3D).is_inside_tree():
+			return cam as Camera3D
+	return null
+
+
+func is_offscreen() -> bool:
+	return _lod_offscreen
 
 
 func _apply_playback_speed() -> void:

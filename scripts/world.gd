@@ -135,3 +135,4 @@ func _unhandled_input(e):
 
 func _exit_tree() -> void:
 	SFX.clear_cache()
+	CharacterAdapter.clear_caches()
