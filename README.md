@@ -22,6 +22,7 @@ Rama de desarrollo `feature/etapa-17-open-world-survival`. Base funcional con:
 | Mundo abierto: loot contextual por POI, audio interactivo y sistema acústico para la IA | Funcional (Etapa 17) |
 | IA autónoma de supervivientes: percepción visual/acústica, memoria, cobertura, alianzas | Funcional (Etapa 17) |
 | Catálogo de 15 variantes de personaje 3D producidas con Blender | Funcional (Etapa 18) |
+| Infección con cadena, traición, inventario interactivo y contrato multijugador | Funcional (Etapa 19) |
 
 ## Ejecutar
 
@@ -64,7 +65,8 @@ Godot_v4.8-stable_win64_console.exe --headless --path . --fixed-fps 60 --script 
 | `tests/test_etapa_16.gd` | 82 |
 | `tests/test_etapa_17.gd` | 79 |
 | `tests/test_etapa_18.gd` | 15 |
-| **Total** | **650** |
+| `tests/test_etapa_19.gd` | 76 |
+| **Total** | **726** |
 
 ## Estructura
 
@@ -122,6 +124,11 @@ Todo el audio es procedural y original del proyecto.
   No son «AAA»: el detalle es limitado por el activo base y el esqueleto. Sus fuentes
   `.blend` están en `assets/characters/source/` (ignoradas por Godot). El informe completo
   está en `docs/ETAPA_18_INFORME_FINAL.md`.
+- Supervivencia avanzada (Etapa 19): el jugador empieza sin recursos, los NPC pueden
+  aliarse y traicionar con causa registrada, la infección se transmite en cadena
+  (NPC → mutante → NPC) y el inventario es interactivo. La preparación multijugador es
+  SOLO un contrato de red (`NetworkContract`): no hay online real. Informe en
+  `docs/ETAPA_19_INFORME_FINAL.md` y arquitectura en `docs/ETAPA_19_ARQUITECTURA.md`.
 
 ## Hardware objetivo
 
