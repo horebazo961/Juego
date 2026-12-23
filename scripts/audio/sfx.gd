@@ -18,6 +18,10 @@ const SHOT_CONFIG := {
 	"rifle": [0.62, 11.0, 74.0, 0.58],
 	"smg": [0.20, 30.0, 148.0, 0.78],
 	"explosion": [1.30, 4.2, 40.0, 0.52],
+	# Perfiles lejanos para el ambiente de guerra (más graves y difusos).
+	"artillery": [1.80, 3.0, 32.0, 0.60],
+	"explosion_far": [1.50, 3.4, 38.0, 0.55],
+	"burst_far": [0.60, 9.0, 60.0, 0.62],
 }
 
 
@@ -27,6 +31,11 @@ static func _cached(key: String, builder: Callable) -> AudioStreamWAV:
 	var stream: AudioStreamWAV = builder.call()
 	_cache[key] = stream
 	return stream
+
+
+## Libera la caché de sonidos (al cerrar el mundo, para no dejar recursos vivos).
+static func clear_cache() -> void:
+	_cache.clear()
 
 
 static func _to_wav(samples: PackedFloat32Array, loop: bool = false) -> AudioStreamWAV:
@@ -83,6 +92,23 @@ static func _synth_mech(kind: String) -> AudioStreamWAV:
 			return _synth_ping()
 		"bolt":
 			return _synth_clicks([0.0, 0.11, 0.30], [1700.0, 2100.0, 1450.0], 0.34)
+		# Etapa 13: fases del cerrojo / cargador / corredera, distintas por arma.
+		"bolt_open":
+			return _synth_clicks([0.0, 0.05], [1150.0, 860.0], 0.16)
+		"bolt_back":
+			return _synth_clicks([0.0, 0.07], [720.0, 540.0], 0.20)
+		"bolt_forward":
+			return _synth_clicks([0.0, 0.06], [980.0, 1280.0], 0.18)
+		"bolt_close":
+			return _synth_clicks([0.0, 0.045], [1480.0, 1880.0], 0.12)
+		"clip_seat":
+			return _synth_clicks([0.0, 0.06], [1380.0, 1080.0], 0.14)
+		"slide_back":
+			return _synth_clicks([0.0, 0.05], [1080.0, 780.0], 0.12)
+		"slide_release":
+			return _synth_clicks([0.0, 0.05], [1760.0, 1380.0], 0.10)
+		"impact":
+			return _synth_clicks([0.0, 0.03], [900.0, 620.0], 0.08)
 		"clip_in":
 			return _synth_clicks([0.0, 0.07], [1900.0, 1200.0], 0.16)
 		"mag_out":
