@@ -25,9 +25,6 @@ var weapon_system: WeaponSystem
 var weapon_name := ""
 var _sfx: AudioStreamPlayer
 var _step_accum := 0.0
-## Rotación objetivo del ratón; la cámara real la interpola cada frame (suavizado).
-var _look_yaw := 0.0
-var _look_pitch := 0.0
 ## Rayo que evita que la cámara atraviese muros (se pega a la pared si hay una detrás).
 var _cam_ray: RayCast3D
 var _cam_base_z := 0.12
@@ -39,9 +36,13 @@ var _was_on_floor := true
 @export var yaw_speed_multiplier := 1.0
 @export var pitch_min_deg := -85.0
 @export var pitch_max_deg := 85.0
-## Sensibilidad de ratón y suavizado de la cámara (interpolación).
-@export var mouse_sensitivity := 0.0021
-@export var look_smoothing := 18.0
+## Sensibilidad: única fuente de verdad = GameSettings (persistente en user://settings.cfg).
+## X horizontal, Y vertical (multiplicador) y multiplicador al apuntar (ADS).
+var mouse_sensitivity := 0.0024
+@export var sens_y_multiplier := 0.85
+@export var ads_sens_multiplier := 0.65
+## Suavizado opcional del ratón: 0.0 = respuesta directa (por defecto, sin retraso).
+@export var look_smoothing := 0.0
 ## Aceleración del movimiento (interpolación de velocidad).
 @export var ground_accel := 14.0
 @export var air_accel := 4.0
@@ -64,6 +65,8 @@ const STAND_EYE := 1.62
 const CROUCH_EYE := 1.02
 
 func _ready():
+	GameSettings.load_settings()
+	mouse_sensitivity=GameSettings.mouse_sensitivity
 	for pair in [["move_forward",KEY_W],["move_back",KEY_S],["move_left",KEY_A],["move_right",KEY_D],["sprint",KEY_SHIFT],["reload",KEY_R],["jump",KEY_SPACE],["crouch",KEY_CTRL]]:
 		if not InputMap.has_action(pair[0]):
 			InputMap.add_action(pair[0])
@@ -92,7 +95,7 @@ func _ready():
 	cam_pivot.add_child(head)
 	camera=Camera3D.new()
 	camera.current=true
-	camera.fov=78
+	camera.fov=GameSettings.fov
 	camera.position.z=_cam_base_z
 	head.add_child(camera)
 	# Rayo hacia atrás: si hay un muro detrás de la cabeza, la cámara se adelanta.
@@ -118,8 +121,6 @@ func _ready():
 	_sfx=AudioStreamPlayer.new()
 	_sfx.bus="Master"
 	add_child(_sfx)
-	_look_yaw=cam_pivot.rotation.y
-	_look_pitch=head.rotation.x
 	health_changed.emit(health)
 	ammo_changed.emit(ammo,reserve_ammo)
 	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
@@ -134,21 +135,34 @@ func _unhandled_input(e):
 			weapon_system.select_weapon(e.keycode-KEY_1)
 		elif weapon_system and e.keycode==KEY_G:
 			weapon_system.quick_throw()
+		elif e.keycode==KEY_F6 or e.keycode==KEY_F7:
+			# Sensibilidad X/Y persistente (única fuente: GameSettings).
+			var factor:=1.1 if e.keycode==KEY_F6 else 1.0/1.1
+			GameSettings.mouse_sensitivity=clampf(GameSettings.mouse_sensitivity*factor,GameSettings.SENS_MIN,GameSettings.SENS_MAX)
+			mouse_sensitivity=GameSettings.mouse_sensitivity
+			GameSettings.save_settings()
+			notice.emit("SENSIBILIDAD %.4f"%mouse_sensitivity)
 	elif e is InputEventMouseMotion and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and health>0:
-		# Yaw 360°: sin límite. Pitch: acotado. Solo se acumula el objetivo;
-		# la cámara real se interpola en _physics_process (suavizado).
-		_look_yaw -= e.relative.x*mouse_sensitivity*yaw_speed_multiplier
-		_look_pitch = clamp(_look_pitch - e.relative.y*mouse_sensitivity, deg_to_rad(pitch_min_deg), deg_to_rad(pitch_max_deg))
-		if weapon_system: weapon_system.add_look_input(e.relative)
+		apply_look(e.relative)
+
+
+## Aplica el desplazamiento relativo del ratón a la cámara.
+## Yaw: acumulativo y sin límites (360°, 720°, 1080°...). Pitch: acotado. Sin suavizado por defecto.
+func apply_look(relative: Vector2) -> void:
+	if health<=0 or cam_pivot==null or head==null: return
+	var sens:=mouse_sensitivity
+	if weapon_system and weapon_system.is_ads():
+		sens*=ads_sens_multiplier
+	# Yaw horizontal: no hay clamp ni envoltorio de ángulo.
+	cam_pivot.rotation.y-=relative.x*sens*yaw_speed_multiplier
+	# Pitch vertical: clamp a los límites configurados.
+	head.rotation.x=clampf(head.rotation.x-relative.y*sens*sens_y_multiplier,deg_to_rad(pitch_min_deg),deg_to_rad(pitch_max_deg))
+	if weapon_system:
+		weapon_system.add_look_input(relative)
 
 func _physics_process(delta):
 	if health<=0: return
 	cooldown=maxf(0,cooldown-delta)
-
-	# --- Cámara: interpolación de yaw (ilimitado) y pitch (acotado) ---
-	var t:=1.0-exp(-look_smoothing*delta)
-	cam_pivot.rotation.y=lerp_angle(cam_pivot.rotation.y,_look_yaw,t)
-	head.rotation.x=lerp_angle(head.rotation.x,_look_pitch,t)
 
 	# --- Colisión de cámara con muros: si hay pared detrás, se adelanta ---
 	if _cam_ray:
