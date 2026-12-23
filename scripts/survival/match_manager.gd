@@ -380,6 +380,22 @@ func focus_position() -> Vector3:
 	return Vector3.ZERO
 
 
+## Punto de interés más cercano a `pos` dentro de `max_distance`.
+## Devuelve {} si no hay ninguno cerca. Sirve para orientar la exploración
+## (el HUD muestra nombre y distancia del edificio más próximo).
+func nearest_poi(pos: Vector3, max_distance: float = 45.0) -> Dictionary:
+	var best: Dictionary = {}
+	var best_d := max_distance
+	for id in layout.zones.keys():
+		var pois: Array = (layout.zones[id] as Dictionary).get("pois", [])
+		for poi in pois:
+			var d := pos.distance_to(poi.center as Vector3)
+			if d < best_d:
+				best_d = d
+				best = {"label": String(poi.label), "type": String(poi.type), "distance": d}
+	return best
+
+
 func alive_count() -> int:
 	return survivors.alive_count() if survivors != null else 0
 

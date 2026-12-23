@@ -20,9 +20,16 @@ func _run() -> void:
 	scene._on_start_requested(45)
 	for i in range(120):
 		await process_frame
+	# Colocarse junto a un POI del sector actual para que se vea la exploración real.
+	var game: SurvivalMatch = scene.game
+	var current := String(game.sector_manager.current_sector) if game.sector_manager != null else ""
+	if not current.is_empty() and (game.layout.zones[current].get("pois", []) as Array).size() > 0 and is_instance_valid(game.player):
+		var poi: Dictionary = (game.layout.zones[current].pois as Array)[0]
+		game.player.global_position = (poi.center as Vector3) + Vector3(0, 0.6, 6.0)
+		for i in range(20):
+			await process_frame
 	await _capture("02_mundo_abierto.png")
 
-	var game: SurvivalMatch = scene.game
 	if game.survivors.npcs.size() > 0 and is_instance_valid(game.player):
 		var npc: SurvivorNPC = game.survivors.npcs[0]
 		npc.global_position = game.player.global_position + Vector3(2.5, 0, -6)

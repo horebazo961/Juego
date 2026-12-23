@@ -135,6 +135,7 @@ func play_weapon_shot(kind: String, pos: Vector3, indoor: bool = false, pitch: f
 ## Sonido de un solo uso en una posición del mundo.
 func play_at(kind: String, pos: Vector3, volume_db: float = -6.0) -> AudioStreamPlayer3D:
 	var stream: AudioStream = null
+	var pitch := _rng.randf_range(0.9, 1.1)
 	match kind:
 		"thunder":
 			stream = SFX.ambient_layer("thunder")
@@ -142,11 +143,15 @@ func play_at(kind: String, pos: Vector3, volume_db: float = -6.0) -> AudioStream
 			stream = SFX.gunshot("explosion")
 		"roar":
 			stream = SFX.mech("hurt")
+			pitch = 0.62
+		"melee":
+			stream = SFX.mech("hit")
+			pitch = _rng.randf_range(1.0, 1.2)
 		"mutant":
 			stream = SFX.gunshot("smg", true)
 		_:
 			stream = SFX.gunshot("rifle")
-	return play_stream(stream, pos, volume_db, _rng.randf_range(0.9, 1.1))
+	return play_stream(stream, pos, volume_db, pitch)
 
 
 ## Reproduce un stream como voz 3D temporal, respetando el límite de voces.

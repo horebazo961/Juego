@@ -330,14 +330,27 @@ func _test_match_integration() -> void:
 	npc.data.inventory.equipped_weapon = "rifle_survival"
 	npc.data.inventory.loaded_ammo["rifle_survival"] = 5
 	npc._attack_cd = 0.0
+	var voices_before := _game.audio.active_voices()
 	npc._shoot_mutant(mutant)
 	_check(mutant.health < mh or mutant.is_dead(), "Combate: el NPC dispara y daña al mutante")
+	_check(_game.audio.active_voices() > voices_before, "Audio: el disparo del NPC suena en el mundo 3D")
 	# El mutante ataca al NPC.
 	mutant.target_agent = npc
 	mutant._attack_cd = 0.0
 	var npc_hp := npc.data.needs.health
+	voices_before = _game.audio.active_voices()
 	mutant._try_attack()
 	_check(npc.data.needs.health < npc_hp, "Combate: el mutante daña al NPC")
+	_check(_game.audio.active_voices() > voices_before, "Audio: el rugido del mutante suena en el mundo 3D")
+
+	# Los POIs generados se localizan desde la posición del jugador (HUD de exploración).
+	var poi_zone: String = String(_game.layout.zones.keys()[0])
+	var poi0: Dictionary = (_game.layout.zones[poi_zone].pois as Array)[0]
+	var near_poi := _game.nearest_poi(poi0.center as Vector3, 1.0)
+	_check(not near_poi.is_empty() and float(near_poi.distance) < 0.01,
+		"Mundo: el POI más cercano se localiza por su centro (%s)" % near_poi.get("label", "?"))
+	_check(_game.nearest_poi(Vector3(99999, 0, 99999), 5.0).is_empty(),
+		"Mundo: sin POI cerca no se inventa una etiqueta")
 
 	# Alianzas temporales entre supervivientes.
 	var npc_b: SurvivorNPC = _game.survivors.npc_nodes()[1]
@@ -422,6 +435,7 @@ func _test_scene_and_pause() -> void:
 	_check(String(ProjectSettings.get_setting("application/run/main_scene", "")).ends_with("survival.tscn"),
 		"Escena: supervivencia es la entrada principal")
 	_check(scene.hud.has_signal("campaign_requested"), "Escena: el menú conecta con la campaña clásica")
+	_check(scene.hud._poi_label != null, "Escena: el HUD tiene la línea de POI más cercano")
 	scene._on_start_requested(30)
 	await _wait_physics(20)
 	_check(scene.game.is_active(), "Escena: la partida arranca desde el menú")

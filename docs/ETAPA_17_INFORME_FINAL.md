@@ -173,7 +173,8 @@ partida. Los sistemas se comunican con señales y con el contexto de partida
 11. **Condiciones de victoria**: un único ganador; con 2 o menos vivos se activa la fase final;
     al agotarse el tiempo con más de dos, clasificación por puntuación.
 12. **HUD y menús**: salud, hambre, sed, fatiga, temperatura, arma, munición, peso, sector,
-    clima, supervivientes restantes, tiempo, puntos, inventario, fabricación, pausa y resultados.
+    POI más cercano con distancia, clima, supervivientes restantes, tiempo, puntos,
+    inventario, fabricación, pausa y resultados.
 
 ### Fórmula de puntuación (documentada)
 
@@ -227,7 +228,7 @@ pareja. `ScoringSystem.rank()` ordena por total y, en empate, por tiempo sobrevi
 
 ## 9. Resultados de pruebas
 
-**Suite de la etapa** (`tests/test_etapa_17.gd`): **74/74 pasadas, 0 fallidas**.
+**Suite de la etapa** (`tests/test_etapa_17.gd`): **79/79 pasadas, 0 fallidas**.
 
 Cubre, con resultados observables y no sólo «la función existe»:
 
@@ -248,7 +249,7 @@ Cubre, con resultados observables y no sólo «la función existe»:
   arranque desde el menú, Esc abre pausa, reanudar la cierra, resultados con título y la
   campaña clásica sigue cargando.
 
-**Regresión completa: 630 pruebas, 0 fallos.**
+**Regresión completa: 635 pruebas, 0 fallos.**
 
 | Suite | Pruebas |
 |---|---|
@@ -261,8 +262,8 @@ Cubre, con resultados observables y no sólo «la función existe»:
 | `test_etapa_14.gd` | 76 |
 | `test_etapa_15.gd` | 54 |
 | `test_etapa_16.gd` | 82 |
-| `test_etapa_17.gd` | 74 |
-| **Total** | **630** |
+| `test_etapa_17.gd` | 79 |
+| **Total** | **635** |
 
 **Pendientes de validación manual** (dependen de ventana, ratón o teclado): capturar sensaciones
 de apuntado y ratón, la comodidad de la pausa con Esc en una sesión real y la valoración

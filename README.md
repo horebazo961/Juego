@@ -61,8 +61,8 @@ Godot_v4.8-stable_win64_console.exe --headless --path . --fixed-fps 60 --script 
 | `tests/test_etapa_14.gd` | 76 |
 | `tests/test_etapa_15.gd` | 54 |
 | `tests/test_etapa_16.gd` | 82 |
-| `tests/test_etapa_17.gd` | 74 |
-| **Total** | **630** |
+| `tests/test_etapa_17.gd` | 79 |
+| **Total** | **635** |
 
 ## Estructura
 

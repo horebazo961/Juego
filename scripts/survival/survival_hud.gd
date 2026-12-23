@@ -40,6 +40,7 @@ var _pause_panel: Control
 var _pause_box: VBoxContainer
 var _results_title: Label
 var _score_label: Label
+var _poi_label: Label
 var _inventory_box: VBoxContainer
 var _craft_box: VBoxContainer
 var _results_box: VBoxContainer
@@ -131,6 +132,9 @@ func _build_live_panels() -> void:
 	_sector_label = _label("SECTOR", 13, Color(0.85, 0.85, 0.75))
 	_sector_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cv.add_child(_sector_label)
+	_poi_label = _label("", 12, Color(0.7, 0.8, 0.85))
+	_poi_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cv.add_child(_poi_label)
 	_timer_label = _label("45:00", 30, Color(1.0, 0.95, 0.8))
 	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cv.add_child(_timer_label)
@@ -407,6 +411,9 @@ func _process(_delta: float) -> void:
 	var sector := match_ref.sector_manager.current_sector if match_ref.sector_manager != null else ""
 	var zone: Dictionary = match_ref.layout.get("zones", {}).get(sector, {})
 	_sector_label.text = String(zone.get("name", sector.to_upper()))
+	# POI más cercano: nombre del edificio y distancia (orienta la exploración).
+	var poi := match_ref.nearest_poi(pd.agent.global_position) if pd.agent != null else {}
+	_poi_label.text = ("%s · %d m" % [String(poi.label).to_upper(), int(poi.distance)]) if not poi.is_empty() else ""
 	_env_label.text = match_ref.environment.summary() if match_ref.environment != null else ""
 	if match_ref.player != null and is_instance_valid(match_ref.player) and match_ref.player.weapon_system != null:
 		var ws: WeaponSystem = match_ref.player.weapon_system

@@ -251,6 +251,8 @@ func _try_attack() -> void:
 		adapter.play_fire()
 	if ctx != null and ctx.acoustics != null:
 		ctx.acoustics.emit_event("mutant_roar", global_position, 0.7, "mutante")
+	if ctx != null and ctx.audio != null:
+		ctx.audio.play_at("roar", global_position, -6.0)
 
 
 ## Recibe daño de un superviviente. `hit_position` opcional para el adaptador.

@@ -356,8 +356,9 @@ func _shoot_mutant(mutant: MutantEntity) -> void:
 		damage = int(WeaponModSystem.new().stats_for(weapon).get("damage", 15))
 		if adapter != null:
 			adapter.play_fire()
+	_play_shot_audio(weapon != "")
 	if ctx != null and ctx.acoustics != null:
-		ctx.acoustics.emit_event("gunshot", global_position, 0.9, data.id)
+		ctx.acoustics.emit_event("gunshot" if weapon != "" else "melee", global_position, 0.9, data.id)
 	if ctx != null and ctx.mutants != null:
 		ctx.mutants.hear_noise(global_position, 25.0)
 	mutant.take_damage(damage, global_position)
@@ -365,6 +366,31 @@ func _shoot_mutant(mutant: MutantEntity) -> void:
 		data.kills += 1
 		if ctx != null and ctx.scoring != null:
 			ctx.scoring.record(data.id, "combat_win", {"target": "mutante"})
+
+
+## Sonido real del disparo del NPC. El sistema acústico avisa a la IA; esto suena
+## en el mundo 3D según distancia y oclusión.
+func _play_shot_audio(has_weapon: bool) -> void:
+	if ctx == null or ctx.audio == null:
+		return
+	if has_weapon:
+		ctx.audio.play_weapon_shot(_weapon_sfx_kind(), global_position, ctx.audio.is_indoor(global_position))
+	else:
+		ctx.audio.play_at("melee", global_position, -8.0)
+
+
+## Identidad sonora del arma equipada (mapea al catálogo de SFX).
+func _weapon_sfx_kind() -> String:
+	var w := String(data.inventory.equipped_weapon)
+	if w == "":
+		return "pistol"
+	if w.contains("shotgun"):
+		return "kar98k"
+	if w.contains("pistol") or w.contains("9mm"):
+		return "pistol"
+	if w.contains("smg"):
+		return "smg"
+	return "rifle"
 
 
 func _try_social(_delta: float) -> void:
@@ -419,6 +445,7 @@ func _do_social(other: SurvivorData, intent: String) -> void:
 				relations.record_attack(me, other.id)
 			if adapter != null:
 				adapter.play_fire()
+			_play_shot_audio(weapon != "")
 			if ctx != null and ctx.acoustics != null:
 				ctx.acoustics.emit_event("gunshot" if weapon != "" else "melee", global_position, 0.9, me)
 			if not other.is_alive():
