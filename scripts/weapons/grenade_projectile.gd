@@ -63,6 +63,8 @@ func _damage_area(origin: Vector3) -> void:
 			continue
 		var falloff := clampf(1.0 - dist / blast_radius, 0.0, 1.0)
 		var dmg := int(round(lerpf(float(max_damage) * 0.22, float(max_damage), falloff)))
+		if dmg <= 0:
+			continue
 		node.take_damage(dmg)
 
 

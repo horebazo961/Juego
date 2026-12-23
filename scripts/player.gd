@@ -23,6 +23,9 @@ var bob := 0.0
 ## Sistema de armas 3D de la Etapa 09 (vive como hijo de la cámara).
 var weapon_system: WeaponSystem
 var weapon_name := ""
+## Etapa 11: inventario, mejoras y objetos cercanos.
+var inventory := Inventory.new()
+var nearby_pickups: Array = []
 var _sfx: AudioStreamPlayer
 var _step_accum := 0.0
 ## Rayo que evita que la cámara atraviese muros (se pega a la pared si hay una detrás).
@@ -67,7 +70,7 @@ const CROUCH_EYE := 1.02
 func _ready():
 	GameSettings.load_settings()
 	mouse_sensitivity=GameSettings.mouse_sensitivity
-	for pair in [["move_forward",KEY_W],["move_back",KEY_S],["move_left",KEY_A],["move_right",KEY_D],["sprint",KEY_SHIFT],["reload",KEY_R],["jump",KEY_SPACE],["crouch",KEY_CTRL]]:
+	for pair in [["move_forward",KEY_W],["move_back",KEY_S],["move_left",KEY_A],["move_right",KEY_D],["sprint",KEY_SHIFT],["reload",KEY_R],["jump",KEY_SPACE],["crouch",KEY_CTRL],["interact",KEY_E]]:
 		if not InputMap.has_action(pair[0]):
 			InputMap.add_action(pair[0])
 			var ev=InputEventKey.new()
@@ -135,6 +138,8 @@ func _unhandled_input(e):
 			weapon_system.select_weapon(e.keycode-KEY_1)
 		elif weapon_system and e.keycode==KEY_G:
 			weapon_system.quick_throw()
+		elif e.keycode==KEY_E:
+			try_interact()
 		elif e.keycode==KEY_F6 or e.keycode==KEY_F7:
 			# Sensibilidad X/Y persistente (única fuente: GameSettings).
 			var factor:=1.1 if e.keycode==KEY_F6 else 1.0/1.1
@@ -264,3 +269,113 @@ func take_damage(amount):
 
 func is_dead() -> bool:
 	return health<=0
+
+
+# ---------------------------------------------------------------------------
+# Etapa 11: suministros e inventario
+# ---------------------------------------------------------------------------
+
+## Un Pickup entra en rango (lo llama su Area3D).
+func register_pickup(pickup: Pickup) -> void:
+	if pickup == null or nearby_pickups.has(pickup):
+		return
+	nearby_pickups.append(pickup)
+
+
+func unregister_pickup(pickup: Pickup) -> void:
+	nearby_pickups.erase(pickup)
+
+
+## Objeto recogible más cercano que siga disponible (o null).
+func nearest_pickup() -> Pickup:
+	var best: Pickup = null
+	var best_d := INF
+	for p in nearby_pickups:
+		if not is_instance_valid(p) or not (p as Pickup).available:
+			continue
+		var d := global_position.distance_to((p as Node3D).global_position)
+		if d < best_d:
+			best_d = d
+			best = p
+	return best
+
+
+## Texto del indicador de interacción del HUD (vacío si no hay nada cerca).
+func get_interaction_text() -> String:
+	var p := nearest_pickup()
+	return "" if p == null else p.get_prompt()
+
+
+## Tecla E: recoge el objeto más cercano si el efecto se puede aplicar.
+func try_interact() -> bool:
+	var p := nearest_pickup()
+	if p == null:
+		return false
+	if not _apply_pickup(p):
+		return false
+	p.consume()
+	unregister_pickup(p)
+	return true
+
+
+func _apply_pickup(p: Pickup) -> bool:
+	var kind := int(p.data.get("kind", ItemDB.Kind.SUPPLY))
+	match kind:
+		ItemDB.Kind.HEALTH:
+			if health >= max_health:
+				notice.emit("SALUD COMPLETA")
+				return false
+			var healed := heal(int(p.data.get("amount", 25)))
+			notice.emit("+%d SALUD" % healed)
+			return healed > 0
+		ItemDB.Kind.AMMO:
+			if weapon_system == null:
+				return false
+			var added := weapon_system.add_reserve(String(p.data.get("weapon", "kar98k")), int(p.data.get("amount", 0)))
+			if added <= 0:
+				notice.emit("MUNICIÓN AL MÁXIMO")
+				return false
+			notice.emit("+%d MUNICIÓN" % added)
+			return true
+		ItemDB.Kind.GRENADE:
+			if weapon_system == null:
+				return false
+			var g := weapon_system.add_grenade_ammo(int(p.data.get("amount", 1)))
+			if g <= 0:
+				notice.emit("GRANADAS AL MÁXIMO")
+				return false
+			notice.emit("+%d GRANADAS" % g)
+			return true
+		ItemDB.Kind.UPGRADE:
+			var up := String(p.data.get("upgrade", ""))
+			if not inventory.add_upgrade(up):
+				notice.emit("MEJORA AL MÁXIMO")
+				return false
+			if weapon_system:
+				weapon_system.apply_upgrade(up)
+			notice.emit("MEJORA: " + String(WeaponStats.UPGRADES.get(up, {}).get("name", up)))
+			return true
+		ItemDB.Kind.SUPPLY:
+			_apply_supply_crate()
+			return true
+	return false
+
+
+func _apply_supply_crate() -> void:
+	if health < max_health:
+		heal(30)
+	if weapon_system:
+		weapon_system.add_reserve(weapon_system.get_weapon_id(), 20)
+		weapon_system.add_grenade_ammo(1)
+	notice.emit("CAJA DE SUMINISTROS")
+
+
+## Cura sin superar la salud máxima. Devuelve la cantidad curada realmente.
+func heal(amount: int) -> int:
+	if amount <= 0 or health <= 0:
+		return 0
+	var before := health
+	health = mini(max_health, health + amount)
+	if health != before:
+		health_changed.emit(health)
+	return health - before

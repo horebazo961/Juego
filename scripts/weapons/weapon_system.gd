@@ -61,6 +61,31 @@ const ADS_SPEED := 11.0
 const KICK_RECOVERY := 9.0
 const BLOOM_RECOVERY := 5.5
 const ADS_MODEL_SCALE := 0.86
+## Topes de la Etapa 11: nunca munición ni granadas infinitas.
+const MAX_GRENADES := 6
+const RESERVE_CAP_MULT := 2
+const AUDIO_VOICES := 16
+
+## Etapa 13: secuencia de sonidos de recarga por tipo de arma.
+## Cada paso es [evento, instante 0..1, volumen dB]. El orden temporal es creciente
+## y cada evento suena una sola vez por recarga.
+const RELOAD_STAGES: Dictionary = {
+	"bolt": [
+		["bolt_open", 0.14, -9.0], ["bolt_back", 0.30, -8.0],
+		["clip_seat", 0.55, -7.0], ["bolt_forward", 0.72, -8.0], ["bolt_close", 0.90, -7.0],
+	],
+	"enbloc": [
+		["bolt_back", 0.15, -9.0], ["clip_in", 0.40, -7.0],
+		["clip_seat", 0.58, -6.0], ["bolt_forward", 0.78, -8.0], ["bolt_close", 0.92, -8.0],
+	],
+	"mag": [
+		["mag_out", 0.20, -9.0], ["mag_in", 0.62, -7.0],
+		["bolt_back", 0.80, -9.0], ["bolt_forward", 0.91, -8.0],
+	],
+	"slide": [
+		["mag_out", 0.22, -9.0], ["mag_in", 0.60, -7.0], ["slide_release", 0.90, -6.0],
+	],
+}
 
 static var _tracer_material: StandardMaterial3D = null
 
@@ -100,6 +125,15 @@ var _throw_spawned := false
 var _audio_players: Array[AudioStreamPlayer] = []
 var _audio_next := 0
 var _enabled := true
+## Generación de SFX: cualquier recarga, cambio de arma o cancelación la incrementa
+## y los sonidos programados de la generación anterior se descartan (nunca suenan tarde).
+var _sfx_gen := 0
+## Canal exclusivo de recarga: no roba voces a los disparos.
+var _reload_audio: AudioStreamPlayer
+## Registro de eventos de recarga ya reproducidos (depuración y pruebas).
+var reload_event_log: Array = []
+## Capa de estadísticas acumulables (Etapa 11): no altera WEAPON_CONFIG.
+var stats := WeaponStats.new()
 
 
 func setup(cam: Camera3D, body: CharacterBody3D) -> void:
@@ -127,11 +161,15 @@ func setup(cam: Camera3D, body: CharacterBody3D) -> void:
 func _build_audio_pool() -> void:
 	if not _audio_players.is_empty():
 		return
-	for i in range(10):
+	for i in range(AUDIO_VOICES):
 		var p := AudioStreamPlayer.new()
 		p.bus = "Master"
 		add_child(p)
 		_audio_players.append(p)
+	_reload_audio = AudioStreamPlayer.new()
+	_reload_audio.bus = "Master"
+	_reload_audio.name = "CanalRecarga"
+	add_child(_reload_audio)
 
 
 func _play_sound(stream: AudioStream, volume_db: float = 0.0, pitch: float = 1.0) -> void:
@@ -219,6 +257,41 @@ func get_current_model_data() -> Dictionary:
 	return _models[_current_id]
 
 
+## Capacidad del cargador con las mejoras aplicadas (la granada no tiene cargador).
+func get_mag_capacity(id: String) -> int:
+	var cfg: Dictionary = WEAPON_CONFIG[id]
+	if String(cfg.kind) != "gun":
+		return int(cfg.mag)
+	return int(cfg.mag) + stats.mag_bonus(id)
+
+
+## Aplica una mejora a la capa de estadísticas. Devuelve false si ya está al máximo.
+func apply_upgrade(upgrade_id: String) -> bool:
+	return stats.add(upgrade_id)
+
+
+## Añade munición a la reserva de un arma respetando el tope. Devuelve lo añadido.
+func add_reserve(id: String, amount: int) -> int:
+	if not _reserve.has(id) or amount <= 0:
+		return 0
+	var cfg: Dictionary = WEAPON_CONFIG[id]
+	var cap := int(cfg.reserve) * RESERVE_CAP_MULT
+	var before := int(_reserve[id])
+	_reserve[id] = mini(cap, before + amount)
+	if id == _current_id:
+		ammo_changed.emit(get_ammo(), get_reserve())
+	return int(_reserve[id]) - before
+
+
+## Añade granadas respetando MAX_GRENADES. Devuelve cuántas se añadieron.
+func add_grenade_ammo(amount: int) -> int:
+	var before := int(_ammo.get("grenade", 0))
+	_ammo["grenade"] = mini(MAX_GRENADES, before + maxi(amount, 0))
+	if _current_id == "grenade":
+		ammo_changed.emit(get_ammo(), get_reserve())
+	return int(_ammo["grenade"]) - before
+
+
 func get_ads_fov() -> float:
 	var base_fov := float(GameSettings.fov)
 	return lerpf(base_fov, float(WEAPON_CONFIG[_current_id].ads_fov), _ads_blend)
@@ -235,7 +308,7 @@ func get_spread_radians() -> float:
 	else:
 		s += float(cfg.move_spread) * speed_factor * (0.45 if is_ads() else 1.0)
 	s += _bloom * (0.45 if is_ads() else 1.0)
-	return s
+	return s * stats.spread_multiplier()
 
 
 ## Separación en píxeles (a 720p) para la mirilla dinámica del HUD.
@@ -253,6 +326,8 @@ func select_weapon(index: int) -> bool:
 		return false
 	if _reloading:
 		_cancel_reload()
+	# Al cambiar de arma se descarta cualquier sonido mecánico programado.
+	_sfx_gen += 1
 	_switching = true
 	_switch_t = 0.0
 	_switch_from = _index
@@ -294,6 +369,9 @@ func quick_throw() -> bool:
 
 func _cancel_reload() -> void:
 	_reloading = false
+	_sfx_gen += 1
+	if _reload_audio:
+		_reload_audio.stop()
 	_reset_reload_pose()
 
 
@@ -335,15 +413,19 @@ func start_reload() -> bool:
 	if _reloading or _switching or _throw_active or is_grenade():
 		return false
 	var cfg: Dictionary = WEAPON_CONFIG[_current_id]
-	var mag := int(cfg.mag)
+	var mag := get_mag_capacity(_current_id)
 	if int(_ammo[_current_id]) >= mag or int(_reserve[_current_id]) <= 0:
 		return false
 	_reloading = true
-	_reload_total = float(cfg.reload)
+	_reload_total = float(cfg.reload) * stats.reload_multiplier()
 	_reload_left = _reload_total
 	_reload_kind = String(cfg.reload_kind)
 	_reload_events = {}
 	_ads_wanted = false
+	# Corta el ciclo del arma y cualquier sonido programado pendiente.
+	_sfx_gen += 1
+	if _reload_audio:
+		_reload_audio.stop()
 	reload_started.emit(_reload_total)
 	return true
 
@@ -365,9 +447,12 @@ func try_fire() -> bool:
 	_cooldown = float(cfg.fire_rate)
 	_bloom = minf(_bloom + float(cfg.bloom), 0.035)
 	ammo_changed.emit(get_ammo(), get_reserve())
+	# El peine vacío del Garand salta al gastar el último cartucho (ping metálico).
+	if _current_id == "garand" and int(_ammo[_current_id]) == 0:
+		_schedule_mech("ping", 0.22, -5.0)
 	_fire_raycast(cfg)
 	_start_visual_fire(cfg)
-	recoil_applied.emit(float(cfg.recoil_pitch), randf_range(-float(cfg.recoil_yaw), float(cfg.recoil_yaw)), float(cfg.kick))
+	recoil_applied.emit(float(cfg.recoil_pitch) * stats.recoil_multiplier(), randf_range(-float(cfg.recoil_yaw), float(cfg.recoil_yaw)) * stats.recoil_multiplier(), float(cfg.kick))
 	shot_fired.emit()
 	return true
 
@@ -394,8 +479,11 @@ func _start_visual_fire(cfg: Dictionary) -> void:
 func _schedule_mech(kind: String, delay: float, volume_db: float) -> void:
 	if not is_inside_tree():
 		return
+	var gen := _sfx_gen
 	get_tree().create_timer(delay).timeout.connect(func():
-		if is_inside_tree():
+		# Si mientras tanto hubo recarga, cambio de arma o cancelación, se descarta:
+		# así nunca suena un cerrojo encima de la recarga.
+		if is_inside_tree() and gen == _sfx_gen:
 			_play_sound(SFX.mech(kind), volume_db, randf_range(0.95, 1.05))
 	)
 
@@ -597,27 +685,31 @@ func _update_timers(delta: float) -> void:
 
 
 func _process_reload_sounds(t: float) -> void:
-	match _reload_kind:
-		"bolt":
-			_trigger_reload_event("bolt", 0.24, -7.0)
-		"enbloc":
-			_trigger_reload_event("clip_in", 0.34, -6.0)
-			_trigger_reload_event("ping", 0.66, -2.0)
-		"mag":
-			_trigger_reload_event("mag_out", 0.20, -7.0)
-			_trigger_reload_event("mag_in", 0.66, -6.0)
-		"slide":
-			_trigger_reload_event("mag_out", 0.22, -7.0)
-			_trigger_reload_event("mag_in", 0.62, -6.0)
-			_trigger_reload_event("slide", 0.88, -6.0)
+	var stages: Array = get_reload_stages(_reload_kind)
+	for i in range(stages.size()):
+		var stage: Array = stages[i]
+		var key := "%s_%d" % [String(stage[0]), i]
+		if _reload_events.has(key):
+			continue
+		if t >= float(stage[1]):
+			_reload_events[key] = true
+			_play_reload_sound(String(stage[0]), float(stage[2]))
 
 
-func _trigger_reload_event(kind: String, at: float, volume_db: float) -> void:
-	if _reload_events.has(kind):
+## Secuencia de sonidos de recarga de un tipo de arma (ordenada por instante).
+static func get_reload_stages(reload_kind: String) -> Array:
+	return RELOAD_STAGES.get(reload_kind, [])
+
+
+## Reproduce un sonido de recarga en el canal exclusivo y lo registra.
+func _play_reload_sound(kind: String, volume_db: float) -> void:
+	reload_event_log.append(kind)
+	if _reload_audio == null:
 		return
-	if (1.0 - _reload_left / maxf(_reload_total, 0.01)) >= at:
-		_reload_events[kind] = true
-		_play_sound(SFX.mech(kind), volume_db, randf_range(0.97, 1.03))
+	_reload_audio.stream = SFX.mech(kind)
+	_reload_audio.volume_db = volume_db
+	_reload_audio.pitch_scale = randf_range(0.98, 1.02)
+	_reload_audio.play()
 
 
 func _finish_reload() -> void:
@@ -626,7 +718,7 @@ func _finish_reload() -> void:
 		# El peine se expulsa al cerrar el cerrojo (ping ya sonó en la fase 0.66).
 		pass
 	var cfg: Dictionary = WEAPON_CONFIG[_current_id]
-	var needed := int(cfg.mag) - int(_ammo[_current_id])
+	var needed := get_mag_capacity(_current_id) - int(_ammo[_current_id])
 	var take := mini(needed, int(_reserve[_current_id]))
 	_ammo[_current_id] = int(_ammo[_current_id]) + take
 	_reserve[_current_id] = int(_reserve[_current_id]) - take

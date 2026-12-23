@@ -27,6 +27,8 @@ var _reload_fill: ColorRect
 var _reload_bg: ColorRect
 var _grenade_label: Label
 var _hint_label: Label
+var _sector_label: Label
+var _prompt_label: Label
 var _banner_label: Label
 var _vignette: ColorRect
 var _vignette_mat: ShaderMaterial
@@ -215,6 +217,29 @@ func _build() -> void:
 	_banner_label.modulate.a = 0.0
 	root.add_child(_banner_label)
 
+	# Sector actual (arriba, centrado).
+	_sector_label = _make_label("SECTOR", 14, Color(0.92, 0.90, 0.82))
+	_sector_label.anchor_left = 0.5
+	_sector_label.anchor_right = 0.5
+	_sector_label.offset_left = -240
+	_sector_label.offset_right = 240
+	_sector_label.offset_top = 14
+	_sector_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(_sector_label)
+
+	# Indicador de interacción, justo debajo de la mirilla.
+	_prompt_label = _make_label("", 15, Color(0.98, 0.93, 0.75))
+	_prompt_label.anchor_left = 0.5
+	_prompt_label.anchor_right = 0.5
+	_prompt_label.anchor_top = 0.5
+	_prompt_label.anchor_bottom = 0.5
+	_prompt_label.offset_left = -280
+	_prompt_label.offset_right = 280
+	_prompt_label.offset_top = 34
+	_prompt_label.offset_bottom = 60
+	_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(_prompt_label)
+
 	# Ayuda de controles y estado de ajustes.
 	_hint_label = _make_label("WASD MOVER · SHIFT CORRER · ESPACIO SALTAR · CLIC DISPARAR · CLIC DER. APUNTAR · R RECARGAR · 1-5 ARMA · G GRANADA", 13)
 	_hint_label.anchor_top = 1.0
@@ -247,6 +272,11 @@ func set_mission_title(title: String) -> void:
 
 func set_objective(text: String) -> void:
 	_objective_label.text = text
+
+
+func set_sector_name(text: String) -> void:
+	if _sector_label:
+		_sector_label.text = "SECTOR: " + text
 
 
 func _on_health_changed(value: int) -> void:
@@ -301,12 +331,18 @@ func _unhandled_input(e: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if player == null or not is_instance_valid(player):
 		return
+	# Indicador de interacción (E para recoger suministros).
+	var prompt := ""
+	if player.has_method("get_interaction_text"):
+		prompt = player.get_interaction_text()
+	_prompt_label.text = prompt
+	_prompt_label.visible = prompt != ""
 	# Aviso si el ratón no está capturado: el juego no recibe mirada ni clics.
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		_hint_label.text = "CLIC PARA JUGAR · ESC PAUSA · F5 REINICIAR"
 		_hint_label.modulate = Color(1.0, 0.85, 0.4, 0.95)
 	else:
-		_hint_label.text = "WASD MOVER · SHIFT CORRER · CTRL AGACHARSE · ESPACIO SALTAR · CLIC DISPARAR · CLIC DER. APUNTAR · R RECARGAR · 1-5 ARMA · G GRANADA"
+		_hint_label.text = "WASD MOVER · SHIFT CORRER · CTRL AGACHARSE · ESPACIO SALTAR · CLIC DISPARAR · CLIC DER. APUNTAR · R RECARGAR · E RECOGER · 1-5 ARMA · G GRANADA"
 		_hint_label.modulate = Color(1, 1, 1, 0.82)
 	# Salud suavizada.
 	var max_hp := float(player.max_health)
