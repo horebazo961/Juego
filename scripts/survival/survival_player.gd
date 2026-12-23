@@ -81,6 +81,104 @@ func _physics_process(delta: float) -> void:
 	_sync_health()
 	_update_footsteps(delta)
 	_update_indoor(delta)
+	_tick_melee(delta)
+
+
+# ---------------------------------------------------------------------------
+# Combate cuerpo a cuerpo del jugador (Etapa 20)
+# ---------------------------------------------------------------------------
+
+## Golpe rápido o fuerte contra el objetivo más cercano (superviviente o mutante).
+func melee_attack(heavy: bool = false) -> bool:
+	if data == null or data.melee == null or data.melee.is_stunned():
+		return false
+	var target := nearest_melee_target(3.0)
+	var target_id := String(target.get("id", "")) if target != null else ""
+	var kind := MeleeCombat.Attack.HEAVY if heavy else MeleeCombat.Attack.QUICK
+	if not data.melee.start(kind, target_id):
+		notice.emit("SIN ALIENTO PARA ATACAR" if data.melee.stamina < 10.0 else "AÚN RECUPERANDO")
+		return false
+	notice.emit("GOLPE %s" % ("FUERTE" if heavy else "RÁPIDO"))
+	return true
+
+
+## Bloqueo mientras se mantiene pulsado el botón (sin arma).
+func set_block(on: bool) -> void:
+	if data != null and data.melee != null:
+		data.melee.try_block(on)
+
+
+## Objetivo más cercano a distancia de golpe: {node, id, distance}.
+func nearest_melee_target(radius: float) -> Dictionary:
+	if player == null or not is_instance_valid(player) or ctx == null:
+		return {}
+	var origin := (player as Node3D).global_position
+	var best: Dictionary = {}
+	var best_d := radius
+	if ctx.survivors != null:
+		for s in ctx.survivors.all():
+			var other := s as SurvivorData
+			if other == data or not other.is_alive() or other.agent == null or not is_instance_valid(other.agent):
+				continue
+			var d := origin.distance_to((other.agent as Node3D).global_position)
+			if d < best_d:
+				best_d = d
+				best = {"node": other, "id": String(other.id), "distance": d, "kind": "survivor"}
+	if ctx.mutants != null:
+		for m in ctx.mutants.active_mutants():
+			if m == null or not is_instance_valid(m) or (m as MutantEntity).is_dead():
+				continue
+			var d2 := origin.distance_to((m as Node3D).global_position)
+			if d2 < best_d:
+				best_d = d2
+				best = {"node": m, "id": String((m as MutantEntity).name), "distance": d2, "kind": "mutant"}
+	return best
+
+
+## Avanza el ataque en curso y resuelve el impacto con distancia real.
+func _tick_melee(delta: float) -> void:
+	if data == null or data.melee == null:
+		return
+	var event := data.melee.tick(delta)
+	if not bool(event.impact):
+		return
+	var target := _find_melee_target(String(event.target_id))
+	if target.is_empty():
+		return
+	var target_melee: MeleeCombat = target.node.get("melee") if target.node is SurvivorData else null
+	var result := data.melee.resolve_hit(
+		float(target.distance),
+		target_melee != null and target_melee.blocking,
+		false)
+	if not bool(result.hit):
+		notice.emit("FALLO: %s" % String(result.reason))
+		return
+	if target.kind == "survivor":
+		var other := target.node as SurvivorData
+		other.take_damage(float(result.damage), String(data.id))
+		other.aggressor_id = String(data.id)
+		if target_melee != null:
+			target_melee.take_hit(float(result.damage), float(result.stun))
+		if ctx.relationships != null:
+			ctx.relationships.record_attack(String(data.id), String(other.id))
+	elif target.node is MutantEntity:
+		(target.node as MutantEntity).take_damage(int(result.damage), (target.node as Node3D).global_position)
+	notice.emit("IMPACTO %d%s" % [int(result.damage), " (BLOQUEADO)" if bool(result.blocked) else ""])
+
+
+func _find_melee_target(target_id: String) -> Dictionary:
+	if target_id == "" or ctx == null:
+		return {}
+	if ctx.survivors != null:
+		for s in ctx.survivors.all():
+			var other := s as SurvivorData
+			if String(other.id) == target_id and other.agent != null and is_instance_valid(other.agent):
+				return {"node": other, "distance": (player as Node3D).global_position.distance_to((other.agent as Node3D).global_position), "kind": "survivor"}
+	if ctx.mutants != null:
+		for m in ctx.mutants.active_mutants():
+			if m != null and is_instance_valid(m) and String((m as MutantEntity).name) == target_id and not (m as MutantEntity).is_dead():
+				return {"node": m, "distance": (player as Node3D).global_position.distance_to((m as Node3D).global_position), "kind": "mutant"}
+	return {}
 
 
 ## Pasos con el material real del suelo (hormigón, tierra, hierba, metal, madera, agua).
@@ -149,6 +247,11 @@ func _sync_health() -> void:
 
 func set_open_panel(panel: String) -> void:
 	open_panel = panel
+
+
+## Etapa 20: E (o I) abre o cierra el inventario interactivo.
+func toggle_inventory() -> void:
+	panel_requested.emit("inventario")
 
 
 func is_panel_open() -> bool:

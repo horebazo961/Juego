@@ -106,7 +106,7 @@ func _generate_zone(cfg: Dictionary) -> void:
 			var radius := sqrt(rng.randf()) * float(poi.radius)
 			var pos: Vector3 = (poi.center as Vector3) + Vector3(cos(angle) * radius, 0.05, sin(angle) * radius)
 			zone.loot_points.append(pos)
-			var item := SurvivalItemDB.roll(rng, pool)
+			var item := _weighted_pick(pool)
 			layout.loot.append({"sector": id, "pos": pos, "item": item, "qty": _qty_for(item), "poi": String(poi.type)})
 	# Recursos sueltos en la calle (contexto general de la zona).
 	for i in range(3 + int(meta.mutant_density)):
@@ -114,7 +114,7 @@ func _generate_zone(cfg: Dictionary) -> void:
 		var radius := sqrt(rng.randf()) * (SectorConfig.SIZE * 0.35)
 		var pos := center + Vector3(cos(angle) * radius, 0.05, sin(angle) * radius)
 		zone.loot_points.append(pos)
-		var item := SurvivalItemDB.roll(rng, zone.loot_pool)
+		var item := _weighted_pick(zone.loot_pool)
 		layout.loot.append({"sector": id, "pos": pos, "item": item, "qty": _qty_for(item), "poi": "calle"})
 	# Contaminación ambiental.
 	if zone.contamination >= 0.3:
@@ -189,6 +189,43 @@ func _loot_pool_for(zone_type: String) -> Array:
 			return SurvivalItemDB.by_category(c.FOOD) + SurvivalItemDB.by_category(c.WATER) + ["scrap_metal", "bandage"]
 		_:
 			return SurvivalItemDB.by_category(c.FOOD) + SurvivalItemDB.by_category(c.WATER) + SurvivalItemDB.by_category(c.SURVIVAL) + SurvivalItemDB.by_category(c.MEDICAL)
+
+
+## Peso relativo por categoría (Etapa 20): las armas y la munición son raras,
+## la comida, el agua y los materiales son comunes. Da una curva de escasez
+## tipo DayZ sin tocar las tablas contextuales de cada POI.
+const LOOT_WEIGHTS: Dictionary = {
+	0: 1.00,  # FOOD
+	1: 1.00,  # WATER
+	2: 0.90,  # MEDS
+	3: 0.90,  # MEDICAL
+	4: 0.35,  # WEAPON
+	5: 0.60,  # AMMO
+	6: 0.70,  # PROTECTION
+	7: 0.70,  # TOOLS
+	8: 1.00,  # CRAFTING
+	9: 0.50,  # ARTIFACTS
+}
+
+
+## Elige un objeto del pool con pesos por categoría (armas raras).
+func _weighted_pick(pool: Array) -> String:
+	if pool.is_empty():
+		return ""
+	var total := 0.0
+	for id in pool:
+		total += _loot_weight(String(id))
+	var roll := rng.randf() * total
+	for id in pool:
+		roll -= _loot_weight(String(id))
+		if roll <= 0.0:
+			return String(id)
+	return String(pool[pool.size() - 1])
+
+
+func _loot_weight(id: String) -> float:
+	var cat := int(SurvivalItemDB.get_item(id).get("cat", -1))
+	return float(LOOT_WEIGHTS.get(cat, 1.0))
 
 
 func _qty_for(item_id: String) -> int:

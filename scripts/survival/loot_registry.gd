@@ -80,8 +80,12 @@ func nearest(pos: Vector3, radius: float, require_los: bool = true, exclude: Arr
 	var best_d := radius
 	for id in spawned.keys():
 		for node in spawned[id]:
+			# Comprobar la validez ANTES de convertir: un recogible ya liberado
+			# (recogido en el mismo frame) no debe castearse.
+			if not is_instance_valid(node):
+				continue
 			var pickup := node as SurvivalPickup
-			if pickup == null or not is_instance_valid(pickup) or not pickup.available or exclude.has(pickup):
+			if pickup == null or not pickup.available or exclude.has(pickup):
 				continue
 			var d := pos.distance_to(pickup.global_position)
 			if d > best_d:
@@ -98,8 +102,10 @@ func loot_near(pos: Vector3, radius: float, require_los: bool = true) -> Array:
 	var out: Array = []
 	for id in spawned.keys():
 		for node in spawned[id]:
+			if not is_instance_valid(node):
+				continue
 			var pickup := node as SurvivalPickup
-			if pickup == null or not is_instance_valid(pickup) or not pickup.available:
+			if pickup == null or not pickup.available:
 				continue
 			if pos.distance_to(pickup.global_position) > radius:
 				continue

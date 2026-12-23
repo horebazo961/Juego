@@ -67,17 +67,14 @@ func _seed_personality(sd: SurvivorData) -> void:
 
 
 func _seed_inventory(sd: SurvivorData) -> void:
+	# Etapa 20 (regla DayZ): ningún superviviente humano empieza con armas de
+	# fuego, armas blancas ni municiones. Solo provisiones básicas: las armas se
+	# encuentran explorando el mapa.
 	sd.inventory.apply_capacity_bonus(_rng.randf_range(0.0, 6.0))
 	sd.inventory.add("water_bottle", 1, "inicial")
 	sd.inventory.add("canned_food", 1, "inicial")
 	sd.inventory.add("bandage", 1, "inicial")
 	sd.inventory.add("cloth_scrap", 2, "inicial")
-	var weapon: String = ["pistol_survival", "rifle_survival", "shotgun_survival"][_rng.randi() % 3]
-	sd.inventory.add(weapon, 1, "inicial")
-	var ammo := {"pistol_survival": "ammo_9mm", "rifle_survival": "ammo_rifle", "shotgun_survival": "shells"}
-	sd.inventory.add(String(ammo[weapon]), 2, "inicial")
-	sd.inventory.equip(weapon)
-	sd.inventory.load_weapon()
 	if _rng.randf() < 0.5:
 		sd.inventory.add("multitool", 1, "inicial")
 

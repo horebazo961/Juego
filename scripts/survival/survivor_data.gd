@@ -17,6 +17,8 @@ var eliminated := false
 var needs: SurvivalNeeds
 ## Inventario propio (nunca compartido entre supervivientes).
 var inventory: InventoryComponent
+## Combate cuerpo a cuerpo (stamina, bloqueo, aturdimiento) (Etapa 20).
+var melee: MeleeCombat
 ## Tendencias de comportamiento 0..1; evolucionan con la partida.
 var personality: Dictionary = {}
 var base_personality: Dictionary = {}
@@ -53,6 +55,7 @@ func _init(survivor_id: String = "", survivor_name: String = "", player_controll
 	needs = SurvivalNeeds.new()
 	inventory = InventoryComponent.new()
 	inventory.owner_id = id
+	melee = MeleeCombat.new()
 	personality = {"aggression": 0.5, "cooperation": 0.5, "caution": 0.5, "greed": 0.5, "loyalty": 0.5, "curiosity": 0.5, "risk_tolerance": 0.5}
 	base_personality = personality.duplicate()
 

@@ -28,6 +28,8 @@ var inventory := Inventory.new()
 var nearby_pickups: Array = []
 ## Etapa 16: enlace al estado de supervivencia (necesidades, inventario propio).
 var survival_link = null
+## Evita repetir el golpe fuerte mientras se mantiene F (Etapa 20).
+var _heavy_held := false
 ## Etapa 14: brazos visibles en primera persona.
 var fp_arms: FirstPersonArms
 ## Etapa 15: cuerpo humanoide en tercera persona (oculto a la cámara FPS).
@@ -151,14 +153,19 @@ func _unhandled_input(e):
 	if e is InputEventMouseButton and e.pressed and Input.mouse_mode==Input.MOUSE_MODE_VISIBLE:
 		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 	elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_RIGHT:
-		if weapon_system: weapon_system.set_ads(e.pressed)
+		if weapon_system and weapon_system.is_armed(): weapon_system.set_ads(e.pressed)
+		elif survival_link != null: survival_link.set_block(e.pressed)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		if weapon_system and e.keycode>=KEY_1 and e.keycode<=KEY_5 and not (survival_link != null and survival_link.is_panel_open()):
 			weapon_system.select_weapon(e.keycode-KEY_1)
 		elif weapon_system and e.keycode==KEY_G:
 			weapon_system.quick_throw()
 		elif e.keycode==KEY_E:
-			try_interact()
+			# Etapa 20: en supervivencia, E abre/cierra el inventario interactivo.
+			if survival_link != null:
+				survival_link.toggle_inventory()
+			else:
+				try_interact()
 		elif e.keycode==KEY_F6 or e.keycode==KEY_F7:
 			# Sensibilidad X/Y persistente (única fuente: GameSettings).
 			var factor:=1.1 if e.keycode==KEY_F6 else 1.0/1.1
@@ -266,9 +273,18 @@ func _physics_process(delta):
 		var target_fov: float = weapon_system.get_ads_fov() if weapon_system.is_ads() else (82.0 if sprinting and hspeed>1.0 else 78.0)
 		camera.fov=lerpf(camera.fov,target_fov,clampf(delta*8.0,0.0,1.0))
 		if Input.is_action_just_pressed("fire") or (Input.is_action_pressed("fire") and weapon_system.is_automatic()):
-			weapon_system.try_fire()
+			if weapon_system.is_armed():
+				weapon_system.try_fire()
+			elif survival_link != null and Input.is_action_just_pressed("fire"):
+				survival_link.melee_attack(false)
 		if Input.is_action_just_pressed("reload"):
 			weapon_system.start_reload()
+		# Golpe fuerte sin arma (tecla F).
+		if survival_link != null and not weapon_system.is_armed() and Input.is_key_pressed(KEY_F) and not _heavy_held:
+			_heavy_held = true
+			survival_link.melee_attack(true)
+		elif not Input.is_key_pressed(KEY_F):
+			_heavy_held = false
 
 func shoot():
 	if weapon_system: weapon_system.try_fire()

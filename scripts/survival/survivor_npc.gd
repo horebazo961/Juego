@@ -441,11 +441,22 @@ func _do_social(other: SurvivorData, intent: String) -> void:
 					if ctx.scoring != null:
 						ctx.scoring.record(me, "rob", {"item": item, "units": stolen, "victim": other.id})
 		"atacar":
-			var damage := 9
 			var weapon := data.inventory.equipped_weapon
+			var distance := global_position.distance_to((other.agent as Node3D).global_position) if other.agent != null and is_instance_valid(other.agent) else 0.0
 			if weapon != "" and data.inventory.use_round():
-				damage = int(WeaponModSystem.new().stats_for(weapon).get("damage", 15))
-			other.take_damage(float(damage), me)
+				other.take_damage(float(int(WeaponModSystem.new().stats_for(weapon).get("damage", 15))), me)
+			else:
+				# Cuerpo a cuerpo real (Etapa 20): alcance comprobado, stamina y
+				# posibilidad de bloqueo del objetivo. Sin arma no hay daño gratis.
+				var heavy := float(data.personality.get("aggression", 0.5)) > 0.6 and data.melee.stamina > 25.0
+				var kind := MeleeCombat.Attack.HEAVY if heavy else MeleeCombat.Attack.QUICK
+				var target_blocking := other.melee != null and other.melee.blocking
+				var strike := data.melee.instant_strike(kind, other.id, distance, target_blocking)
+				if not bool(strike.hit):
+					return
+				other.take_damage(float(strike.damage), me)
+				if other.melee != null:
+					other.melee.take_hit(float(strike.damage), float(strike.stun))
 			other.aggressor_id = me
 			if relations != null:
 				relations.record_attack(me, other.id)
