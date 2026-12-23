@@ -20,20 +20,8 @@ const MEMORY_TIME := 4.0
 ## Estados de la máquina de estados del enemigo.
 enum State { PATROL, ALERT, INVESTIGATE, COMBAT, TAKE_COVER, REPOSITION, FLANK, RETREAT, RELOAD, DEAD }
 
-## Catálogo de modelos GLB por facción. Una ruta vacía usa el fallback procedural:
-## nunca se apunta a un archivo inexistente.
-const FACTION_MODELS: Dictionary = {
-	HumanoidRig.Faction.AXIS: {
-		"path": "res://assets/models/characters/Rifleman.glb",
-		"scale": 13.0,
-		"yaw_offset": PI,  # Gobkit: original en cm y mirando a +Z; el juego mira a -Z
-	},
-	HumanoidRig.Faction.ALLIED: {
-		"path": "",  # pendiente de modelo aliado CC0; fallback procedural
-		"scale": 1.0,
-		"yaw_offset": 0.0,
-	},
-}
+## Catálogo de modelos GLB por facción y clase: se consulta a CharacterModelDB
+## (una ruta vacía usa el fallback procedural: nunca se apunta a un archivo inexistente).
 
 ## Estadísticas de las armas enemigas (independientes de los modelos del jugador).
 const ENEMY_WEAPONS: Dictionary = {
@@ -109,8 +97,10 @@ func _ready() -> void:
 	adapter.glb_scale = visual.scale
 	adapter.glb_yaw_offset = visual.yaw_offset
 	add_child(adapter)
-	adapter.setup(self, faction, 1.0, visual.path)
+	adapter.setup(self, faction, 1.0, visual.path, enemy_class_id)
 	adapter.death_animation_finished.connect(_on_death_anim_finished)
+	if is_instance_valid(player):
+		adapter.set_lod_target(player)
 
 	# Audio de guerra y fogonazo del disparo.
 	_shot_audio = AudioStreamPlayer3D.new()
@@ -175,12 +165,12 @@ func is_reloading() -> bool:
 # ---------------------------------------------------------------------------
 
 ## Devuelve {path, scale, yaw_offset} para la representación visual del enemigo.
-## Prioridad: ruta explícita del enemigo > catálogo de su facción > fallback procedural.
+## Prioridad: ruta explícita del enemigo > registro por facción y clase > fallback procedural.
 func _resolve_visual_config() -> Dictionary:
 	if model_glb_path != "":
 		return {"path": model_glb_path, "scale": model_scale, "yaw_offset": model_yaw_offset}
-	var entry: Dictionary = FACTION_MODELS.get(faction, {})
-	var path: String = String(entry.get("path", ""))
+	var entry := CharacterModelDB.get_entry(faction, enemy_class_id)
+	var path := String(entry.get("path", ""))
 	if path != "" and not ResourceLoader.exists(path):
 		push_warning("[Enemy] Modelo de facción no encontrado (%s); se usará fallback procedural." % path)
 		path = ""
@@ -315,6 +305,8 @@ func _physics_process(delta: float) -> void:
 	if adapter:
 		# El apuntado tiene prioridad sobre la locomoción dentro de la máquina de estados.
 		adapter.play_aim(aiming)
+		# Agacharse solo mientras se cubre: la animación acompaña a la IA.
+		adapter.set_crouch(state == State.TAKE_COVER)
 		adapter.sync_locomotion(delta, velocity, is_on_floor())
 
 
@@ -393,12 +385,16 @@ func _combat(delta: float, diff: Vector3, distance: float, sees: bool) -> void:
 		else:
 			state = State.RELOAD
 			_reload_left = float(ENEMY_WEAPONS[current_weapon].reload)
+			if adapter:
+				adapter.play_reload(_reload_left)
 
 	# Granadero: granada a media distancia (nunca a bocajarro).
 	if profile and profile.id == "grenadier" and distance > 8.0 and distance < 24.0:
 		_grenade_cd -= delta
 		if _grenade_cd <= 0.0:
 			_grenade_cd = 9.0
+			if adapter:
+				adapter.play_grenade()
 			_throw_grenade(player.global_position)
 
 
@@ -457,6 +453,8 @@ func _fire_weapon(distance: float) -> void:
 	weapon_inventory[current_weapon].mag = int(weapon_inventory[current_weapon].mag) - 1
 	attack_timer = float(spec.interval)
 	_fire_effects(String(spec.sfx))
+	if adapter:
+		adapter.play_fire()
 	var chance := get_accuracy_chance(distance)
 	if _rng.randf() <= chance and player.has_method("take_damage"):
 		player.take_damage(int(spec.damage))
@@ -469,6 +467,8 @@ func _fire_weapon(distance: float) -> void:
 	if int(weapon_inventory[current_weapon].mag) <= 0:
 		state = State.RELOAD
 		_reload_left = float(spec.reload)
+		if adapter:
+			adapter.play_reload(float(spec.reload))
 
 
 ## Precisión justa: depende de distancia, movimiento, clase, arma y tiempo de apuntado.
@@ -503,6 +503,8 @@ func _reload_state(delta: float, sees: bool) -> void:
 		var other := choose_weapon_for_distance(global_position.distance_to(player.global_position))
 		if other != "":
 			current_weapon = other
+			if adapter:
+				adapter.play_switch()
 		else:
 			state = State.RETREAT
 			state_time = 2.0
@@ -704,6 +706,8 @@ func take_damage(amount: int) -> void:
 		has_last_known = true
 		state = State.COMBAT if _sees_player() else State.INVESTIGATE
 		state_time = 3.0
+		if adapter:
+			adapter.play_hit()
 
 
 func _on_death_anim_finished() -> void:

@@ -26,6 +26,8 @@ var weapon_name := ""
 ## Etapa 11: inventario, mejoras y objetos cercanos.
 var inventory := Inventory.new()
 var nearby_pickups: Array = []
+## Etapa 14: brazos visibles en primera persona.
+var fp_arms: FirstPersonArms
 var _sfx: AudioStreamPlayer
 var _step_accum := 0.0
 ## Rayo que evita que la cámara atraviese muros (se pega a la pared si hay una detrás).
@@ -121,6 +123,11 @@ func _ready():
 	weapon_system.hit_confirmed.connect(func(k): hit_confirmed.emit(k))
 	weapon_system.reload_started.connect(func(_d): reloading=true)
 	weapon_system.reload_finished.connect(func(): reloading=false)
+	# Etapa 14: brazos en primera persona pegados al modelo del arma.
+	fp_arms=FirstPersonArms.new()
+	fp_arms.name="BrazosPrimeraPersona"
+	camera.add_child(fp_arms)
+	fp_arms.setup(camera,weapon_system)
 	_sfx=AudioStreamPlayer.new()
 	_sfx.bus="Master"
 	add_child(_sfx)
