@@ -33,6 +33,8 @@ func setup(layout: Dictionary, context, player: SurvivorData) -> void:
 		_seed_personality(sd)
 		_seed_inventory(sd)
 		sd.spawn_position = spawns[mini(i + 1, spawns.size() - 1)] if not spawns.is_empty() else Vector3.ZERO
+		# Apariencia distinta para cada NPC (catálogo de la Etapa 18).
+		sd.visual_variant_id = String(CharacterVariantDB.npc_variant(i).id)
 		survivors.append(sd)
 		var npc := SurvivorNPC.new()
 		npc.name = "Superviviente_%d" % i
@@ -84,7 +86,8 @@ func _seed_inventory(sd: SurvivorData) -> void:
 static func make_player_data(player_name: String = "Jugador") -> SurvivorData:
 	var pd := SurvivorData.new("jugador", player_name, true)
 	pd.age = 32
-	pd.personality = {"aggression": 0.5, "cooperation": 0.5, "caution": 0.5, "greed": 0.5, "loyalty": 0.5}
+	pd.visual_variant_id = "player"
+	pd.personality = {"aggression": 0.5, "cooperation": 0.5, "caution": 0.5, "greed": 0.5, "loyalty": 0.5, "curiosity": 0.5, "risk_tolerance": 0.5}
 	pd.base_personality = pd.personality.duplicate()
 	pd.inventory.add("water_bottle", 1, "inicial")
 	pd.inventory.add("canned_food", 1, "inicial")

@@ -15,6 +15,13 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	print("=== AUDITORÍA DE PERSONAJES ===")
+	# Con un argumento de usuario se audita ese GLB concreto (Etapa 18).
+	var user_args := OS.get_cmdline_user_args()
+	if not user_args.is_empty():
+		_inspect(String(user_args[0]))
+		print("=== FIN DE LA AUDITORÍA ===")
+		quit(0)
+		return
 	var files := DirAccess.get_files_at(DIR)
 	for file in files:
 		if not file.ends_with(".glb"):

@@ -31,9 +31,13 @@ func setup(p: CharacterBody3D, fps_camera: Camera3D) -> void:
 	view_camera = fps_camera
 	adapter = CharacterAdapter.new()
 	adapter.name = "AdaptadorDelCuerpo"
+	# El cuerpo del jugador usa su variante del catálogo (Etapa 18) si existe;
+	# si no, el modelo base verificado de la campaña.
 	var entry := CharacterModelDB.get_entry(HumanoidRig.Faction.AXIS, "rifleman")
+	if ResourceLoader.exists(String(CharacterVariantDB.PLAYER.path)):
+		entry = CharacterVariantDB.PLAYER
 	adapter.glb_scale = float(entry.get("scale", 1.0))
-	adapter.glb_yaw_offset = float(entry.get("yaw_offset", 0.0))
+	adapter.glb_yaw_offset = PI
 	add_child(adapter)
 	adapter.setup(player, HumanoidRig.Faction.AXIS, 1.0, String(entry.get("path", "")), "rifleman")
 	adapter.set_lod_target(player)

@@ -28,6 +28,8 @@ var goal_target := Vector3.ZERO
 var goal_survivor := ""
 ## Agente visual (CharacterBody3D del NPC o nodo del jugador).
 var agent: Node3D
+## Variante visual del catálogo (CharacterVariantDB); "" = modelo base.
+var visual_variant_id := ""
 ## Estadísticas de la partida.
 var kills := 0
 var robbed := 0

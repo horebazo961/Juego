@@ -54,11 +54,12 @@ func setup(kind: String, spawn: Vector3, radius: float, rank: int, context) -> v
 func _build_visual() -> void:
 	adapter = CharacterAdapter.new()
 	adapter.name = "AdaptadorMutante"
-	adapter.glb_scale = 13.0
+	var variant := CharacterVariantDB.mutant_for(archetype)
+	adapter.glb_scale = float(variant.get("scale", 13.0))
 	adapter.glb_yaw_offset = PI
 	add_child(adapter)
 	adapter.setup(self, HumanoidRig.Faction.AXIS, float(stats.get("scale", 1.0)),
-		"res://assets/models/characters/Rifleman.glb", "assault")
+		String(variant.get("path", CharacterVariantDB.FALLBACK.path)), "assault")
 	# Un mutante no lleva arma: se retira el accesorio del adaptador.
 	if adapter.weapon_attachment != null and is_instance_valid(adapter.weapon_attachment):
 		adapter.weapon_attachment.queue_free()

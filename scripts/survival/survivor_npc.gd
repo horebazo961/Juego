@@ -65,7 +65,9 @@ func setup(d: SurvivorData, context) -> void:
 func _build_visual() -> void:
 	adapter = CharacterAdapter.new()
 	adapter.name = "AdaptadorNPC"
-	adapter.glb_scale = 13.0
+	# Variante del catálogo (Etapa 18); si no hay, modelo base verificado.
+	var variant := CharacterVariantDB.by_id(data.visual_variant_id) if data.visual_variant_id != "" else CharacterVariantDB.FALLBACK
+	adapter.glb_scale = float(variant.get("scale", 13.0))
 	adapter.glb_yaw_offset = PI
 	add_child(adapter)
 	var visual_class := "rifleman"
@@ -77,7 +79,7 @@ func _build_visual() -> void:
 		elif tags.has("shotgun") or tags.has("rifle"):
 			visual_class = "rifleman"
 	adapter.setup(self, HumanoidRig.Faction.AXIS, 1.0,
-		"res://assets/models/characters/Rifleman.glb", visual_class)
+		String(variant.get("path", CharacterVariantDB.FALLBACK.path)), visual_class)
 
 
 func _physics_process(delta: float) -> void:
