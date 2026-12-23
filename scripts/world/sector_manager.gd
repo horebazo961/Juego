@@ -16,6 +16,9 @@ const BUILD_RADIUS := 95.0
 const KEEP_RADIUS := 150.0
 
 var player: Node3D
+## Observadores adicionales (NPCs cercanos del modo supervivencia): sus sectores
+## también se construyen/mantienen, sin cambiar el sector "actual" del jugador.
+var observers: Array = []
 ## id -> {"cfg": Dictionary, "level": LevelBuilder, "active": bool}
 var sectors: Dictionary = {}
 var current_sector := ""
@@ -42,9 +45,15 @@ func _process(_delta: float) -> void:
 
 ## Punto de entrada único: construye cercanos, activa/desactiva y descarga lejanos.
 func update_sectors(pos: Vector3) -> void:
+	var points: Array = [pos]
+	for o in observers:
+		if is_instance_valid(o) and (o as Node).is_inside_tree():
+			points.append((o as Node3D).global_position)
 	for cfg in SectorConfig.all():
 		var id := String(cfg.id)
-		var d := pos.distance_to(cfg.center as Vector3)
+		var d := INF
+		for p in points:
+			d = minf(d, (p as Vector3).distance_to(cfg.center as Vector3))
 		if d <= BUILD_RADIUS:
 			ensure_built(id)
 		if not sectors.has(id):
@@ -54,6 +63,15 @@ func update_sectors(pos: Vector3) -> void:
 		else:
 			_set_active(id, d <= KEEP_RADIUS)
 	_update_current_sector(pos)
+
+
+func add_observer(node: Node3D) -> void:
+	if node != null and not observers.has(node):
+		observers.append(node)
+
+
+func remove_observer(node: Node3D) -> void:
+	observers.erase(node)
 
 
 func _update_current_sector(pos: Vector3) -> void:

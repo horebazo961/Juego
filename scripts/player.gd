@@ -26,6 +26,8 @@ var weapon_name := ""
 ## Etapa 11: inventario, mejoras y objetos cercanos.
 var inventory := Inventory.new()
 var nearby_pickups: Array = []
+## Etapa 16: enlace al estado de supervivencia (necesidades, inventario propio).
+var survival_link = null
 ## Etapa 14: brazos visibles en primera persona.
 var fp_arms: FirstPersonArms
 ## Etapa 15: cuerpo humanoide en tercera persona (oculto a la cámara FPS).
@@ -149,7 +151,7 @@ func _unhandled_input(e):
 	elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_RIGHT:
 		if weapon_system: weapon_system.set_ads(e.pressed)
 	elif e is InputEventKey and e.pressed and not e.echo:
-		if weapon_system and e.keycode>=KEY_1 and e.keycode<=KEY_5:
+		if weapon_system and e.keycode>=KEY_1 and e.keycode<=KEY_5 and not (survival_link != null and survival_link.is_panel_open()):
 			weapon_system.select_weapon(e.keycode-KEY_1)
 		elif weapon_system and e.keycode==KEY_G:
 			weapon_system.quick_throw()
@@ -328,6 +330,9 @@ func get_interaction_text() -> String:
 
 ## Tecla E: recoge el objeto más cercano si el efecto se puede aplicar.
 func try_interact() -> bool:
+	# En el modo supervivencia la interacción la resuelve su enlace.
+	if survival_link != null and survival_link.try_interact():
+		return true
 	var p := nearest_pickup()
 	if p == null:
 		return false

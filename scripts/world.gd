@@ -131,6 +131,9 @@ func _unhandled_input(e):
 		get_tree().reload_current_scene()
 	elif e.keycode == KEY_N and complete and not campaign_done:
 		_start_mission(mission + 1)
+	elif e.keycode == KEY_F9:
+		# Cambia al modo de supervivencia postapocalíptica (Etapa 16).
+		get_tree().change_scene_to_file("res://scenes/survival.tscn")
 
 
 func _exit_tree() -> void:
