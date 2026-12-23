@@ -5,7 +5,7 @@ Pensado para hardware modesto: Radeon R7 M440, Intel HD Graphics 620, 4 GB RAM.
 
 ## Estado actual
 
-Rama de desarrollo `feature/etapa-14-realistic-characters`. Base funcional con:
+Rama de desarrollo `feature/etapa-16-postapocalyptic-survival`. Base funcional con:
 
 | Sistema | Estado |
 |---|---|
@@ -18,18 +18,24 @@ Rama de desarrollo `feature/etapa-14-realistic-characters`. Base funcional con:
 | Audio bélico procedural y recargas sincronizadas | Funcional |
 | Personajes GLB con esqueleto, skin y animaciones | Parcial (ver limitaciones) |
 | Integración de personajes con combate, armas y cámara | Funcional (Etapa 15) |
+| Modo supervivencia postapocalíptico (10 supervivientes, mutantes, necesidades, fabricación, puntuación) | Jugable v1 (Etapa 16) |
 
 ## Ejecutar
 
 1. Abre `project.godot` con Godot 4.8.
-2. **F5** ejecuta `scenes/main.tscn`.
-3. Para inspeccionar el rig procedural: `scenes/tests/rig_preview.tscn` (**F6**).
+2. **F5** ejecuta `scenes/main.tscn` (campaña WWII).
+3. Dentro de la campaña, **F9** abre el modo supervivencia, o ejecuta directamente
+   `scenes/survival.tscn` (**F6**): menú con selector de duración (30/45/60 min).
+4. Para inspeccionar el rig procedural: `scenes/tests/rig_preview.tscn` (**F6**).
 
 ## Controles
 
 WASD mover · Ratón mirar · Clic disparar · Clic derecho apuntar · R recargar ·
 E recoger · G granada · 1-5 arma · Espacio saltar · Ctrl agacharse · Shift correr ·
-N siguiente misión · Esc pausa · F5 reiniciar.
+N siguiente misión · Esc pausa · F5 reiniciar · F9 modo supervivencia.
+
+En el modo supervivencia: Z beber · X comer · C curar · V medicina ·
+I inventario · K fabricar · T interactuar con otro superviviente.
 
 ## Pruebas
 
@@ -50,7 +56,8 @@ Godot_v4.8-stable_win64_console.exe --headless --path . --fixed-fps 60 --script 
 | `tests/test_etapa_13.gd` | 44 |
 | `tests/test_etapa_14.gd` | 76 |
 | `tests/test_etapa_15.gd` | 54 |
-| **Total** | **474** |
+| `tests/test_etapa_16.gd` | 80 |
+| **Total** | **554** |
 
 ## Estructura
 
@@ -63,6 +70,8 @@ scripts/
   weapons/   weapon_system, weapon_models, weapon_stats, grenade_projectile
   audio/     sfx, war_ambience
   character/ humanoid_rig, character_adapter, character_model_db, bone_resolver, first_person_arms, player_body
+  survival/  config, item_db, inventario, necesidades, relaciones, generador de mundo, NPC/IA,
+             mutantes, entorno/clima, fabricación, modificaciones, puntuación, partida, HUD y escena
   ui/        hud, game_settings
 assets/models/characters/   modelos GLB licenciados (ver README interno)
 assets/audio/               reservado para audio con licencia verificada
@@ -91,6 +100,11 @@ Todo el audio es procedural y original del proyecto.
   borde de la pantalla es geometría provisional (sin skinning).
 - Las zonas de impacto se calculan por altura (cabeza/torso/piernas) sobre la cápsula de
   colisión: no hay hitboxes por hueso.
+- Modo supervivencia v1: un jugador humano + 9 NPC (no es multijugador online). El
+  inventario de supervivencia del jugador convive con el arsenal FPS existente; las
+  armas-artefacto modificables se gestionan en el inventario, no sustituyen al
+  `WeaponSystem`. Sin modelos propios de mutante ni de NPC aliado.
+- El informe completo de la Etapa 16 está en `docs/ETAPA_16_INFORME_FINAL.md`.
 
 ## Hardware objetivo
 
