@@ -17,6 +17,7 @@ Rama de desarrollo `feature/etapa-14-realistic-characters`. Base funcional con:
 | IA con 5 clases, percepción, cobertura y escuadrón | Funcional |
 | Audio bélico procedural y recargas sincronizadas | Funcional |
 | Personajes GLB con esqueleto, skin y animaciones | Parcial (ver limitaciones) |
+| Integración de personajes con combate, armas y cámara | Funcional (Etapa 15) |
 
 ## Ejecutar
 
@@ -48,7 +49,8 @@ Godot_v4.8-stable_win64_console.exe --headless --path . --fixed-fps 60 --script 
 | `tests/test_etapa_12.gd` | 42 |
 | `tests/test_etapa_13.gd` | 44 |
 | `tests/test_etapa_14.gd` | 76 |
-| **Total** | **420** |
+| `tests/test_etapa_15.gd` | 54 |
+| **Total** | **474** |
 
 ## Estructura
 
@@ -60,7 +62,7 @@ scripts/
   ai/        enemy_class, squad_coordinator
   weapons/   weapon_system, weapon_models, weapon_stats, grenade_projectile
   audio/     sfx, war_ambience
-  character/ humanoid_rig, character_adapter, character_model_db, bone_resolver, first_person_arms
+  character/ humanoid_rig, character_adapter, character_model_db, bone_resolver, first_person_arms, player_body
   ui/        hud, game_settings
 assets/models/characters/   modelos GLB licenciados (ver README interno)
 assets/audio/               reservado para audio con licencia verificada
@@ -77,12 +79,18 @@ Todo el audio es procedural y original del proyecto.
 
 ## Limitaciones actuales
 
-- Solo hay un modelo humanoide verificado (Gobkit Rifleman, CC0) para la facción AXIS;
-  ALLIED usa el rig procedural de fallback.
+- Solo hay un modelo humanoide verificado (Gobkit Rifleman, CC0): lo usan los enemigos AXIS
+  y, provisionalmente, el cuerpo del jugador (oculto a su propia cámara). ALLIED usa el
+  rig procedural de fallback.
+- El modelo Gobkit tiene un estilo de cómic (cabeza grande): el aspecto "de caricatura" es
+  del propio modelo CC0, no del sistema de animación.
 - Los GLB solo traen 7 clips (`Idle`, `Walk`, `Run`, `Attack`, `Hit`, `Death`, `Special`):
   los estados `aim`, `crouch`, `crouch_walk`, `sprint`, `reload`, `switch` y `grenade`
-  usan el clip más próximo documentado en `docs/ETAPA_14_PERSONAJES_3D_REALISTAS.md`.
-- Los brazos en primera persona son una representación geométrica provisional.
+  usan el clip más próximo documentado en `docs/ETAPA_15_INFORME_FINAL.md`.
+- Las manos en primera persona son parte del modelo del arma; la manga que las une al
+  borde de la pantalla es geometría provisional (sin skinning).
+- Las zonas de impacto se calculan por altura (cabeza/torso/piernas) sobre la cápsula de
+  colisión: no hay hitboxes por hueso.
 
 ## Hardware objetivo
 
