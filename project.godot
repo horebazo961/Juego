@@ -16,7 +16,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 config/name="WWII Combat - Legacy Edition"
 config/description="FPS 3D independiente de la Segunda Guerra Mundial. Etapas 10-14: mundo sectorial, suministros, IA táctica, audio bélico y sistema de personajes 3D."
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/survival.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.svg"
 

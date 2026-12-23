@@ -23,10 +23,12 @@ Rama de desarrollo `feature/etapa-16-postapocalyptic-survival`. Base funcional c
 ## Ejecutar
 
 1. Abre `project.godot` con Godot 4.8.
-2. **F5** ejecuta `scenes/main.tscn` (campaña WWII).
-3. Dentro de la campaña, **F9** abre el modo supervivencia, o ejecuta directamente
-   `scenes/survival.tscn` (**F6**): menú con selector de duración (30/45/60 min).
-4. Para inspeccionar el rig procedural: `scenes/tests/rig_preview.tscn` (**F6**).
+2. **F5** ejecuta `scenes/survival.tscn`: el **modo supervivencia** es la entrada principal,
+   con menú y selector de duración (30/45/60 min).
+3. Desde ese menú, **CAMPAÑA WWII (MODO CLÁSICO)** abre la campaña original
+   (`scenes/main.tscn`), también conservada en la rama `legacy-wwii-campaign`.
+4. Desde la campaña, **F9** vuelve al modo supervivencia.
+5. Para inspeccionar el rig procedural: `scenes/tests/rig_preview.tscn` (**F6**).
 
 ## Controles
 

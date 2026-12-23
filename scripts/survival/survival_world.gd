@@ -20,6 +20,7 @@ func _ready() -> void:
 	hud.start_requested.connect(_on_start_requested)
 	hud.new_match_requested.connect(_on_new_match)
 	hud.menu_requested.connect(_on_menu)
+	hud.campaign_requested.connect(_on_campaign_requested)
 	game.notice.connect(func(text: String): hud.show_notice(text))
 	game.match_finished.connect(func(results: Array): hud.show_results(results))
 	game.player_ready.connect(_on_player_ready)
@@ -42,6 +43,11 @@ func _on_new_match() -> void:
 func _on_menu() -> void:
 	game.return_to_menu()
 	hud.show_main_menu()
+
+
+## Vuelve al modo clásico de campaña (sigue disponible en main.tscn).
+func _on_campaign_requested() -> void:
+	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
 
 func _on_player_ready(link: SurvivalPlayerLink) -> void:

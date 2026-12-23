@@ -11,6 +11,8 @@ signal start_requested(minutes: int)
 signal new_match_requested
 signal menu_requested
 signal panel_toggled(panel: String)
+## Vuelta al modo clásico de campaña WWII (conservado en la rama legacy).
+signal campaign_requested
 
 var match_ref: SurvivalMatch
 var _duration := SurvivalConfig.DEFAULT_DURATION_MIN
@@ -236,6 +238,11 @@ func _build_menu() -> void:
 	start.custom_minimum_size = Vector2(0, 44)
 	start.pressed.connect(func(): start_requested.emit(_duration))
 	box.add_child(start)
+	var campaign := Button.new()
+	campaign.text = "CAMPAÑA WWII (MODO CLÁSICO)"
+	campaign.custom_minimum_size = Vector2(0, 34)
+	campaign.pressed.connect(func(): campaign_requested.emit())
+	box.add_child(campaign)
 	var hint := _label("WASD mover · ratón mirar · E recoger · Z beber · X comer · C curar · V medicina\nI inventario · K fabricar · T interactuar · Esc pausa · F5 reiniciar", 12, Color(0.75, 0.75, 0.7))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(hint)

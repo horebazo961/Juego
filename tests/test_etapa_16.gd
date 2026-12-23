@@ -356,10 +356,14 @@ func _test_match_resolution_restart() -> void:
 func _test_scene_switch() -> void:
 	var survival: PackedScene = load("res://scenes/survival.tscn")
 	_check(survival != null, "Escenas: survival.tscn cargable")
+	var main_scene := String(ProjectSettings.get_setting("application/run/main_scene", ""))
+	_check(main_scene.ends_with("survival.tscn"), "Escenas: el modo supervivencia es la entrada principal (%s)" % main_scene)
 	var inst: Node = survival.instantiate()
 	get_root().add_child(inst)
 	await process_frame
 	_check(inst.get("game") != null and inst.get("hud") != null, "Escenas: el modo supervivencia tiene partida y HUD")
+	_check((inst.get("hud") as SurvivalHUD).has_signal("campaign_requested"),
+		"Escenas: el menú permite volver a la campaña clásica")
 	inst.queue_free()
 	await process_frame
 	var campaign: PackedScene = load("res://scenes/main.tscn")
