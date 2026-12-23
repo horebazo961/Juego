@@ -129,3 +129,25 @@ func collect(pickup: SurvivalPickup, inv: InventoryComponent, actor_id: String) 
 	if ctx != null and ctx.scoring != null:
 		ctx.scoring.record(actor_id, "loot_map", {"item": item, "units": units, "sector": pickup.sector_id})
 	return true
+
+
+## Suelta un objeto al mundo como recogible REAL (Etapa 19). No entra en
+## `spawned` porque no pertenece a ningún sector: vive hasta que se recoge o se
+## libera el mundo al terminar la partida.
+func drop_item(item_id: String, pos: Vector3, qty_in: int = 1) -> SurvivalPickup:
+	if not is_inside_tree() or not SurvivalItemDB.has_item(item_id):
+		return null
+	var pickup := SurvivalPickup.new()
+	pickup.position = pos
+	add_child(pickup)
+	pickup.setup(item_id, qty_in, "soltado", "")
+	return pickup
+
+
+## Cuántos objetos sueltos hay ahora mismo en el mundo.
+func dropped_count() -> int:
+	var n := 0
+	for child in get_children():
+		if child is SurvivalPickup and String((child as SurvivalPickup).origin) == "soltado":
+			n += 1
+	return n

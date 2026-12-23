@@ -65,6 +65,8 @@ func _on_player_ready(link: SurvivalPlayerLink) -> void:
 	hud.bind_match(game)
 	link.panel_requested.connect(_on_panel_requested)
 	link.inventory_changed.connect(func():
+		if game.player != null and game.player.body != null and game.player_data != null:
+			game.player.body.refresh_weapon_visual(game.player_data.inventory.equipped_weapon)
 		if hud.current_panel() == "inventario":
 			hud.update_inventory(game.player_data)
 		elif hud.current_panel() == "fabricacion":

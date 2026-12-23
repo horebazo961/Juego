@@ -8,6 +8,15 @@ extends RefCounted
 ##
 ## Campos por sentido (A→B): trust, hostility, debt, fear, reputation,
 ## attacks (agresiones de B a A), trades y un historial breve.
+##
+## Etapa 19: cada sentido tiene además un ESTADO explícito derivado
+## (NEUTRAL, ALLIED, SUSPICIOUS, HOSTILE, BETRAYED) y un registro de CAUSAS:
+## todo cambio de relación pasa por adjust_with_reason() y queda justificado.
+## Los estados se derivan de los valores, no se asignan al azar.
+
+enum RelationState { NEUTRAL, ALLIED, SUSPICIOUS, HOSTILE, BETRAYED }
+
+const STATE_NAMES: Array = ["NEUTRAL", "ALIADO", "SOSPECHOSO", "HOSTIL", "TRAICIONADO"]
 
 var records: Dictionary = {}
 
@@ -17,7 +26,7 @@ static func pair_key(a: String, b: String) -> String:
 
 
 func _defaults() -> Dictionary:
-	return {"trust": 0.2, "hostility": 0.0, "debt": 0.0, "fear": 0.0, "reputation": 0.0, "attacks": 0, "trades": 0, "history": []}
+	return {"trust": 0.2, "hostility": 0.0, "debt": 0.0, "fear": 0.0, "reputation": 0.0, "attacks": 0, "trades": 0, "history": [], "reasons": [], "betrayed": false}
 
 
 ## Registro del par con los dos sentidos ("ab" = a hacia b, "ba" = b hacia a).
@@ -70,8 +79,51 @@ func record_help(helper: String, helped: String) -> void:
 
 
 func record_betrayal(betrayer: String, victim: String) -> void:
-	adjust(victim, betrayer, {"trust": -0.4, "hostility": 0.3})
+	adjust(victim, betrayer, {"trust": -0.4, "hostility": 0.3}, false)
+	directed(victim, betrayer).betrayed = true
+	# El motivo se registra en la visión de la VÍCTIMA sobre el traidor.
+	_push_reason(victim, betrayer, "traición")
 	_push_history(betrayer, victim, "traición")
+
+
+## Cambio de relación CON causa registrada. `reason` es obligatoria: no hay
+## cambios de relación sin un motivo evaluable (necesidad, robo, ayuda, ataque).
+func adjust_with_reason(from_id: String, to_id: String, changes: Dictionary, reason: String, mutual: bool = false) -> void:
+	adjust(from_id, to_id, changes, mutual)
+	_push_reason(from_id, to_id, reason)
+	if changes.has("hostility") and float(changes.hostility) > 0.0:
+		_push_history(from_id, to_id, reason)
+
+
+func _push_reason(from_id: String, to_id: String, reason: String) -> void:
+	var side := directed(from_id, to_id)
+	var reasons: Array = side.reasons
+	reasons.append({"reason": reason, "trust": float(side.trust), "hostility": float(side.hostility)})
+	if reasons.size() > 12:
+		reasons.pop_front()
+
+
+## Causas registradas de cómo ve `from_id` a `to_id`.
+func reason_log(from_id: String, to_id: String) -> Array:
+	return (directed(from_id, to_id).reasons as Array).duplicate(true)
+
+
+## Estado explícito derivado de los valores y del historial de traición.
+func state_of(from_id: String, to_id: String) -> int:
+	var side := directed(from_id, to_id)
+	if bool(side.get("betrayed", false)):
+		return RelationState.BETRAYED
+	if float(side.hostility) > 0.5 and float(side.trust) <= 0.0:
+		return RelationState.HOSTILE
+	if float(side.trust) > 0.55 and float(side.hostility) < 0.2:
+		return RelationState.ALLIED
+	if float(side.trust) < 0.15 or float(side.fear) > 0.35:
+		return RelationState.SUSPICIOUS
+	return RelationState.NEUTRAL
+
+
+func state_name(from_id: String, to_id: String) -> String:
+	return STATE_NAMES[state_of(from_id, to_id)]
 
 
 func _push_history(a: String, b: String, text: String) -> void:

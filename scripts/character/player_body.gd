@@ -23,6 +23,8 @@ var adapter: CharacterAdapter
 var player: CharacterBody3D
 var death_camera: Camera3D
 var view_camera: Camera3D
+## Representación visual del arma equipada, independiente de su lógica (Etapa 19).
+var weapon_visual: WeaponVisual
 var _dead := false
 
 
@@ -42,9 +44,23 @@ func setup(p: CharacterBody3D, fps_camera: Camera3D) -> void:
 	adapter.setup(player, HumanoidRig.Faction.AXIS, 1.0, String(entry.get("path", "")), "rifleman")
 	adapter.set_lod_target(player)
 	_apply_body_layer(adapter)
+	# Visual del arma enganchado al hueso de la mano; si no hay anclaje, al adaptador.
+	weapon_visual = WeaponVisual.new()
+	weapon_visual.name = "VisualDelArma"
+	var attachment := adapter.get_weapon_attachment()
+	if attachment != null:
+		weapon_visual.attach_to(attachment)
+	else:
+		adapter.add_child(weapon_visual)
 	if view_camera != null:
 		exclude_from_camera(view_camera)
 	_create_death_camera()
+
+
+## Cambia el arma mostrada sin tocar estadísticas, munición ni disparo.
+func refresh_weapon_visual(item_id: String) -> void:
+	if weapon_visual != null and is_instance_valid(weapon_visual):
+		weapon_visual.setup(item_id)
 
 
 ## Todos los VisualInstance3D del cuerpo van a la capa propia.

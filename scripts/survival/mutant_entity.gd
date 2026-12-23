@@ -29,6 +29,10 @@ var _perceive_cd := 0.0
 var _wander := Vector3.ZERO
 var _wander_cd := 0.0
 var _dead := false
+## Etapa 19: identidad de la cadena de infección de este mutante. Los mutantes
+## nacidos de una transformación heredan la cadena de su origen.
+var mutant_id := ""
+var infection_chain := ""
 
 
 func setup(kind: String, spawn: Vector3, radius: float, rank: int, context) -> void:
@@ -246,6 +250,7 @@ func _try_attack() -> void:
 	var data := _data_of(target_agent)
 	if data != null and data.is_alive():
 		data.take_damage(float(stats.damage), "mutante")
+		_bite(data.id)
 	elif target_agent.has_method("take_damage"):
 		target_agent.take_damage(int(stats.damage))
 	if adapter != null:
@@ -257,6 +262,28 @@ func _try_attack() -> void:
 
 
 ## Recibe daño de un superviviente. `hit_position` opcional para el adaptador.
+## Mordida: la infección la decide InfectionSystem (probabilidad y cadena), y
+## las estadísticas del mutante solo suman lo que realmente ocurrió.
+func _bite(victim_id: String) -> void:
+	if ctx == null:
+		return
+	if mutant_id == "":
+		mutant_id = name
+	if infection_chain == "":
+		infection_chain = "cadena:%s" % mutant_id
+	var infection = ctx.get("infection")
+	if infection == null:
+		return
+	if not (infection as InfectionSystem).has(mutant_id):
+		(infection as InfectionSystem).register_mutant(mutant_id, infection_chain)
+	var res: Dictionary = (infection as InfectionSystem).bite(mutant_id, victim_id)
+	var stats_owner = ctx.get("mutant_stats")
+	if stats_owner != null:
+		(stats_owner as MutantStats).record_bite(mutant_id)
+		if bool(res.get("infected", false)):
+			(stats_owner as MutantStats).record_infection(mutant_id, victim_id)
+
+
 func take_damage(amount: int, _hit_position: Vector3 = Vector3.INF) -> void:
 	if _dead or amount <= 0:
 		return

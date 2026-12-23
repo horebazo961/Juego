@@ -43,6 +43,9 @@ var mutants: MutantManager
 var environment: EnvironmentManager
 var relationships: RelationshipSystem
 var scoring: ScoringSystem
+## Infección transmisible y estadísticas de mutantes (Etapa 19).
+var infection: InfectionSystem
+var mutant_stats: MutantStats
 var crafting: CraftingSystem
 var weapon_mods: WeaponModSystem
 var nav: SurvivalNav
@@ -91,6 +94,8 @@ func _reset_systems() -> void:
 	environment = null
 	relationships = null
 	scoring = null
+	infection = null
+	mutant_stats = null
 	crafting = null
 	weapon_mods = null
 	nav = null
@@ -166,6 +171,9 @@ func start_match(duration: int = SurvivalConfig.DEFAULT_DURATION_MIN, seed_in: i
 
 	relationships = RelationshipSystem.new()
 	scoring = ScoringSystem.new()
+	# Infección determinista por semilla (reproducible en pruebas y en red).
+	infection = InfectionSystem.new(seed_value + 17)
+	mutant_stats = MutantStats.new()
 	crafting = CraftingSystem.new()
 	weapon_mods = WeaponModSystem.new()
 	nav = SurvivalNav.new()
@@ -254,6 +262,7 @@ func advance(delta: float) -> void:
 	survivors.update(delta)
 	mutants.update(delta, player.global_position if is_instance_valid(player) else Vector3.ZERO)
 	loot.update_for(sector_manager.built_ids(), sector_manager.active_ids())
+	_tick_infection(delta)
 
 	# Puntos por supervivencia: un minuto completo de cada superviviente vivo.
 	_minute_accum += delta
@@ -300,6 +309,109 @@ func on_survivor_eliminated(data: SurvivorData) -> void:
 	survivors_changed.emit(survivors.alive_count())
 	if survivors.alive_count() <= 1 and is_active():
 		finish()
+
+
+# ---------------------------------------------------------------------------
+# Infección (Etapa 19)
+# ---------------------------------------------------------------------------
+
+func _tick_infection(delta: float) -> void:
+	if infection == null or survivors == null:
+		return
+	for ev in infection.tick(delta):
+		_on_transformation(ev)
+
+
+func _data_by_id(agent_id: String) -> SurvivorData:
+	if survivors == null:
+		return null
+	for s in survivors.all():
+		if String((s as SurvivorData).id) == agent_id:
+			return s
+	return null
+
+
+## Un agente infectado ha completado la transformación: se convierte en mutante
+## de la MISMA cadena (y ese mutante podrá infectar a otros). El jugador no se
+## convierte en NPC jugable: queda eliminado.
+func _on_transformation(ev: Dictionary) -> void:
+	var agent_id := String(ev.agent)
+	var chain := String(ev.chain)
+	var source := String(ev.source)
+	var generation := int(ev.generation)
+	if mutant_stats != null and source != "":
+		mutant_stats.record_transformation(source, agent_id, chain)
+	var data := _data_by_id(agent_id)
+	if data == null:
+		return
+	var pos := data.spawn_position
+	if data.agent != null and is_instance_valid(data.agent):
+		pos = (data.agent as Node3D).global_position
+	var new_mutant: MutantEntity = null
+	if not data.is_player and mutants != null:
+		new_mutant = mutants.spawn_at(pos, "stalker", pos, 25.0, generation)
+		if new_mutant != null:
+			new_mutant.mutant_id = "mut_%s" % agent_id
+			new_mutant.infection_chain = chain
+			infection.register_mutant(new_mutant.mutant_id, chain, generation + 1)
+	survivors.eliminate(data, "infección")
+	notice.emit("%s SE HA TRANSFORMADO EN MUTANTE" % data.name.to_upper())
+
+
+# ---------------------------------------------------------------------------
+# Inventario interactivo (Etapa 19)
+# ---------------------------------------------------------------------------
+
+## Acciones disponibles para un objeto del inventario del jugador.
+func inventory_actions(item_id: String) -> Array:
+	if player_data == null:
+		return []
+	return InventoryActions.actions_for(item_id, player_data.inventory)
+
+
+## Ejecuta una acción del inventario (usar, equipar, recargar, módulo, soltar).
+func inventory_action(action: String, item_id: String) -> Dictionary:
+	if player_data == null:
+		return {"ok": false, "message": "sin jugador"}
+	var ctx := {
+		"needs": player_data.needs,
+		"weapon_mods": weapon_mods,
+		"on_drop": func(id: String): _drop_to_world(id),
+		"on_notice": func(text: String): notice.emit(text),
+	}
+	var result := InventoryActions.perform(action, item_id, player_data.inventory, ctx)
+	if bool(result.ok) and player_link != null:
+		player_link.inventory_changed.emit()
+	return result
+
+
+## Suelta un objeto al mundo como recogible real (no desaparece del inventario).
+func _drop_to_world(item_id: String) -> void:
+	if loot == null or player == null or not is_instance_valid(player):
+		return
+	loot.drop_item(item_id, player.global_position + Vector3(0, 0.4, -1.0), 1)
+
+
+## Objetos cercanos que el jugador puede recoger desde el panel.
+func near_items(radius: float = 6.0) -> Array:
+	if loot == null or player == null or not is_instance_valid(player):
+		return []
+	return loot.loot_near(player.global_position, radius, false)
+
+
+## Recoge un objeto cercano desde el panel de inventario.
+func collect_item(pickup: SurvivalPickup) -> bool:
+	if player_data == null or loot == null:
+		return false
+	var ok := loot.collect(pickup, player_data.inventory, player_data.id)
+	if ok and player_link != null:
+		player_link.inventory_changed.emit()
+	return ok
+
+
+## Clasificación de mutantes para la interfaz.
+func mutant_leaderboard() -> Array:
+	return mutant_stats.leaderboard() if mutant_stats != null else []
 
 
 func finish() -> void:

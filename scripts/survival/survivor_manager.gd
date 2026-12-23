@@ -83,15 +83,14 @@ func _seed_inventory(sd: SurvivorData) -> void:
 
 
 ## Crea los datos del jugador (común al resto de supervivientes).
+## Etapa 19: el jugador empieza SIN recursos (inventario vacío). Todo lo que
+## obtiene viene del mundo (loot) o de otros supervivientes, nunca de regalo.
 static func make_player_data(player_name: String = "Jugador") -> SurvivorData:
 	var pd := SurvivorData.new("jugador", player_name, true)
 	pd.age = 32
 	pd.visual_variant_id = "player"
 	pd.personality = {"aggression": 0.5, "cooperation": 0.5, "caution": 0.5, "greed": 0.5, "loyalty": 0.5, "curiosity": 0.5, "risk_tolerance": 0.5}
 	pd.base_personality = pd.personality.duplicate()
-	pd.inventory.add("water_bottle", 1, "inicial")
-	pd.inventory.add("canned_food", 1, "inicial")
-	pd.inventory.add("bandage", 2, "inicial")
 	return pd
 
 

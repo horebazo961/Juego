@@ -278,7 +278,7 @@ func _build_inventory() -> void:
 	_inventory_box = VBoxContainer.new()
 	_inventory_box.add_theme_constant_override("separation", 2)
 	box.add_child(_inventory_box)
-	box.add_child(_label("Z beber · X comer · C curar · V medicina · K fabricar", 12, Color(0.75, 0.75, 0.7)))
+	box.add_child(_label("Botones por objeto: usar · equipar · recargar · instalar módulo · soltar · info\nZ beber · X comer · C curar · V medicina · K fabricar", 12, Color(0.75, 0.75, 0.7)))
 
 
 func _build_crafting() -> void:
@@ -375,6 +375,25 @@ func update_pause_list() -> void:
 		if sd.is_player:
 			color = Color(0.95, 0.85, 0.55)
 		_pause_box.add_child(_label(line, 12, color))
+	# Etapa 19: estado de infección de cada superviviente.
+	if match_ref.infection != null:
+		var counts: Dictionary = match_ref.infection.counts()
+		_pause_box.add_child(_label("INFECCIÓN: %d sanos · %d expuestos · %d infectados · %d sintomáticos · %d transformando · %d mutantes" % [
+			int(counts.sanos), int(counts.expuestos), int(counts.infectados),
+			int(counts.sintomaticos), int(counts.transformando), int(counts.mutantes)],
+			12, Color(0.85, 0.6, 0.55)))
+	# Clasificación de mutantes (puntuación por eventos únicos).
+	var board: Array = match_ref.mutant_leaderboard()
+	if not board.is_empty():
+		_pause_box.add_child(_label("MUTANTES", 13, Color(0.85, 0.7, 0.5)))
+		var shown := 0
+		for row in board:
+			if shown >= 5:
+				break
+			_pause_box.add_child(_label("  #%d %s · %d pts · %d mordidas · %d infecciones · %d conversiones" % [
+				int(row.position), String(row.mutant), int(row.score), int(row.bites),
+				int(row.infections), int(row.conversions)], 12, Color(0.8, 0.65, 0.6)))
+			shown += 1
 
 
 func hide_all_overlays() -> void:
@@ -497,12 +516,65 @@ func update_inventory(data: SurvivorData) -> void:
 		_inventory_box.add_child(_label(SurvivalItemDB.category_name(int(cat)).to_upper(), 13, Color(0.85, 0.8, 0.6)))
 		for id in by_cat[cat]:
 			var slot: Dictionary = data.inventory.slots[id]
-			var line := "  %s x%d · %.2f kg" % [SurvivalItemDB.display_name(String(id)), int(slot.qty), SurvivalItemDB.weight_of(String(id)) * int(slot.qty)]
-			if not (slot.origins as Dictionary).is_empty():
-				line += "  [origen: %s]" % str(slot.origins)
-			_inventory_box.add_child(_label(line, 12))
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 6)
+			var line := "%s x%d · %.2f kg" % [SurvivalItemDB.display_name(String(id)), int(slot.qty), SurvivalItemDB.weight_of(String(id)) * int(slot.qty)]
+			var info := _label(line, 12)
+			info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(info)
+			for action in _actions_for(String(id)):
+				var b := Button.new()
+				b.text = String(action.label).to_upper()
+				b.disabled = not bool(action.enabled)
+				b.tooltip_text = String(action.reason)
+				var action_id := String(action.id)
+				var item_id := String(id)
+				b.pressed.connect(func(): _on_inventory_action(action_id, item_id))
+				row.add_child(b)
+			_inventory_box.add_child(row)
 	if data.inventory.equipped_weapon != "":
-		_inventory_box.add_child(_label("Arma equipada: %s" % SurvivalItemDB.display_name(data.inventory.equipped_weapon), 13, Color(0.85, 0.8, 0.6)))
+		_inventory_box.add_child(_label("Arma equipada: %s · %d balas cargadas" % [
+			SurvivalItemDB.display_name(data.inventory.equipped_weapon),
+			int(data.inventory.loaded_ammo.get(data.inventory.equipped_weapon, 0))], 13, Color(0.85, 0.8, 0.6)))
+	# Objetos cercanos en el mundo: se recogen con un botón real.
+	if match_ref != null:
+		var near: Array = match_ref.near_items()
+		if not near.is_empty():
+			_inventory_box.add_child(_label("OBJETOS CERCANOS", 13, Color(0.85, 0.8, 0.6)))
+			for pickup in near:
+				if not is_instance_valid(pickup):
+					continue
+				var row := HBoxContainer.new()
+				row.add_theme_constant_override("separation", 6)
+				var info := _label("%s x%d" % [SurvivalItemDB.display_name(String(pickup.item_id)), int(pickup.qty)], 12)
+				info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				row.add_child(info)
+				var b := Button.new()
+				b.text = "RECOGER"
+				var target: SurvivalPickup = pickup
+				b.pressed.connect(func(): _on_collect(target))
+				row.add_child(b)
+				_inventory_box.add_child(row)
+
+
+func _actions_for(item_id: String) -> Array:
+	if match_ref == null:
+		return []
+	return match_ref.inventory_actions(item_id)
+
+
+func _on_inventory_action(action: String, item_id: String) -> void:
+	if match_ref == null:
+		return
+	match_ref.inventory_action(action, item_id)
+	update_inventory(match_ref.player_data)
+
+
+func _on_collect(pickup: SurvivalPickup) -> void:
+	if match_ref == null:
+		return
+	match_ref.collect_item(pickup)
+	update_inventory(match_ref.player_data)
 
 
 func update_crafting() -> void:
