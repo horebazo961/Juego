@@ -30,6 +30,9 @@ var _materials: Dictionary = {}
 var _colliders: StaticBody3D
 var _geometry: Node3D
 var _rng := RandomNumberGenerator.new()
+## Puntos que los demás sistemas (SpawnManager, LootManager) usan como anclas.
+var spawn_points: Array = []
+var loot_points: Array = []
 
 
 func build() -> void:
@@ -50,7 +53,17 @@ func build() -> void:
 	_build_vegetation()
 	_build_boundaries()
 	_commit_geometry()
-	_build_environment()
+	# El entorno (cielo, sol, niebla) lo construye SectorManager una sola vez para
+	# todo el mundo: si cada sector añadiera el suyo habría 10 soles y 10 nieblas.
+	_mark_pueblo_anchors()
+
+
+## Anclas del pueblo para spawns y suministros.
+func _mark_pueblo_anchors() -> void:
+	for z in [-2.0, -8.0, -14.0, -20.0, -26.0, 8.0, 14.0, 20.0]:
+		spawn_points.append(Vector3(_rng.randf_range(-3.5, 3.5), 0.05, z))
+	for p in [Vector3(-5.4, 0.05, -8.4), Vector3(5.8, 0.05, 1.6), Vector3(-5.7, 0.05, 13.0), Vector3(6.0, 0.05, -17.4), Vector3(-2.0, 0.05, 10.3)]:
+		loot_points.append(p)
 
 
 # ---------------------------------------------------------------------------
@@ -515,17 +528,19 @@ func _add_door(side: float, z: float) -> void:
 
 
 func _build_end_wall() -> void:
-	# Fondo de la calle: manzana ruinosa con un gran boquete y torre del reloj.
+	# Fondo de la calle: manzana ruinosa con una PUERTA central que conecta con
+	# el siguiente sector (Etapa 10) y torre del reloj.
 	var zc := -34.5
-	add_box("plaster_damaged", Vector3(0, 4.6, zc), Vector3(44, 9.2, 7))
-	add_box("brick_ruin", Vector3(2.5, 4.4, zc + 3.45), Vector3(9.5, 8.8, 0.25))
+	add_box("plaster_damaged", Vector3(-13.4, 4.6, zc), Vector3(17.2, 9.2, 7))
+	add_box("plaster_damaged", Vector3(13.4, 4.6, zc), Vector3(17.2, 9.2, 7))
+	# Dintel sobre la puerta (el hueco mide 9.6 m).
+	add_box("brick_ruin", Vector3(0, 7.7, zc), Vector3(9.6, 3.0, 7))
+	add_box("curb", Vector3(0, 6.2, zc + 3.42), Vector3(10.0, 0.45, 0.4))
+	add_box("brick_ruin", Vector3(-6.8, 4.8, zc + 3.45), Vector3(3.6, 9.6, 0.25))
+	add_box("brick_ruin", Vector3(6.8, 4.4, zc + 3.45), Vector3(3.6, 8.8, 0.25))
 	add_box("brick_ruin", Vector3(-14, 4.8, zc + 3.45), Vector3(7, 9.6, 0.25))
 	add_box("brick", Vector3(13, 4.2, zc + 3.45), Vector3(8, 8.4, 0.25))
 	add_box("roof", Vector3(0, 9.35, zc), Vector3(44.5, 0.35, 7.8))
-	# Boquete oscuro en el centro-derecha.
-	add_box("dark", Vector3(3.6, 2.4, zc + 3.56), Vector3(4.6, 4.8, 0.12), 0.0, 1.0)
-	add_box("curb", Vector3(3.6, 5.0, zc + 3.62), Vector3(5.6, 0.4, 0.3))
-	add_box("curb", Vector3(0.9, 2.4, zc + 3.62), Vector3(0.4, 5.0, 0.3))
 	# Ventanas del fondo.
 	for wz in [-17.0, -11.0, -6.0, 11.0, 16.5]:
 		_add_facade_flat_window(wz, 5.6, zc + 3.55)
@@ -547,7 +562,8 @@ func _build_end_wall() -> void:
 		var bh := _rng.randf_range(8.0, 13.0)
 		add_box("plaster_grey", Vector3(bx, bh * 0.5, -40.0), Vector3(9.0, bh, 6.0), 0.0, 4.0)
 		add_cyl("roof", Vector3(bx, bh, -40.0), 4.4, 2.6, Vector3.ZERO, true)
-	_collider(Vector3(0, 5, -30.6), Vector3(60, 10, 1.0))
+	_collider(Vector3(-17.4, 5, -30.6), Vector3(25.2, 10, 1.0))
+	_collider(Vector3(17.4, 5, -30.6), Vector3(25.2, 10, 1.0))
 
 
 func _add_facade_flat_window(x: float, y: float, z_face: float) -> void:
@@ -819,7 +835,9 @@ func _build_boundaries() -> void:
 		_add_facade_flat_window(wx, 5.0, 27.48)
 
 
-func _build_environment() -> void:
+## Entorno global del mundo (cielo, niebla, corrección de color y sol).
+## Lo llama SectorManager UNA sola vez, no cada sector.
+func build_environment() -> void:
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
@@ -865,3 +883,658 @@ func _build_environment() -> void:
 	sun.shadow_normal_bias = 1.4
 	sun.shadow_blur = 1.4
 	add_child(sun)
+
+
+# ---------------------------------------------------------------------------
+# Etapa 10: sectores del mundo
+# ---------------------------------------------------------------------------
+
+## Construye la geometría de un tipo de sector. El nodo debe colocarse en el
+## centro del sector (SectorConfig.center) antes de llamar a build_kind: toda la
+## geometría se genera en coordenadas locales alrededor del origen.
+func build_kind(kind: int) -> void:
+	if kind == SectorConfig.Kind.VILLAGE:
+		build()
+		return
+	_rng.seed = 1944 + kind * 7919
+	_geometry = Node3D.new()
+	_geometry.name = "Geometria"
+	add_child(_geometry)
+	_colliders = StaticBody3D.new()
+	_colliders.name = "Colisiones"
+	add_child(_colliders)
+	_build_materials()
+	_sector_ground()
+	match kind:
+		SectorConfig.Kind.RESIDENTIAL:
+			_build_residential()
+		SectorConfig.Kind.ROAD:
+			_build_road()
+		SectorConfig.Kind.FOREST:
+			_build_forest()
+		SectorConfig.Kind.TRENCHES:
+			_build_trenches()
+		SectorConfig.Kind.SUPPLY:
+			_build_supply()
+		SectorConfig.Kind.ENEMY_BASE:
+			_build_enemy_base()
+		SectorConfig.Kind.INDUSTRIAL:
+			_build_industrial()
+		SectorConfig.Kind.OBSERVATION:
+			_build_observation()
+		SectorConfig.Kind.OPEN_FIELD:
+			_build_open_field()
+		_:
+			_build_open_field()
+	_commit_geometry()
+
+
+## Desactiva las colisiones de un sector (al descargarlo) y las reactiva al cargarlo.
+func set_collision_enabled(on: bool) -> void:
+	if _colliders == null:
+		return
+	_colliders.collision_layer = 1 if on else 0
+	_colliders.collision_mask = 1 if on else 0
+	_colliders.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
+
+
+## Puntos de aparición de enemigos, en coordenadas LOCALES del sector.
+func get_spawn_points() -> Array:
+	return spawn_points.duplicate()
+
+
+## Puntos de suministros, en coordenadas LOCALES del sector.
+func get_loot_points() -> Array:
+	return loot_points.duplicate()
+
+
+func _mark_spawn(local_pos: Vector3) -> void:
+	spawn_points.append(local_pos)
+
+
+func _mark_loot(local_pos: Vector3) -> void:
+	loot_points.append(local_pos)
+
+
+func _sector_ground() -> void:
+	add_box("dirt", Vector3(0, -0.27, 0), Vector3(SectorConfig.SIZE, 0.5, SectorConfig.SIZE))
+	_collider(Vector3(0, -0.35, 0), Vector3(SectorConfig.SIZE, 0.7, SectorConfig.SIZE))
+
+
+## Ventana en una fachada que mira hacia ±X (dir = -1 mira a -X).
+func _window_on_x(face_x: float, dir: float, y: float, z: float, w: float = 1.05, h: float = 1.35) -> void:
+	add_box("dark", Vector3(face_x, y, z), Vector3(0.10, h + 0.16, w + 0.16), 0.0, 1.0)
+	add_box("glass", Vector3(face_x + dir * 0.03, y, z), Vector3(0.05, h - 0.10, w - 0.10), 0.0, 1.0)
+	add_box("wood_dark", Vector3(face_x + dir * 0.07, y + h * 0.5 + 0.07, z), Vector3(0.08, 0.09, w + 0.24))
+	add_box("wood_dark", Vector3(face_x + dir * 0.07, y - h * 0.5 - 0.07, z), Vector3(0.08, 0.09, w + 0.24))
+	add_box("wood_dark", Vector3(face_x + dir * 0.07, y, z - w * 0.5 - 0.07), Vector3(0.08, h + 0.18, 0.09))
+	add_box("wood_dark", Vector3(face_x + dir * 0.07, y, z + w * 0.5 + 0.07), Vector3(0.08, h + 0.18, 0.09))
+	add_box("concrete", Vector3(face_x + dir * 0.10, y - h * 0.5 - 0.12, z), Vector3(0.22, 0.10, w + 0.30))
+
+
+func _fence(from: Vector3, to: Vector3, height: float = 1.1) -> void:
+	var d := to - from
+	var length := d.length()
+	if length < 0.2:
+		return
+	var posts := maxi(2, int(length / 1.6))
+	for i in range(posts + 1):
+		var p := from + d * (float(i) / float(posts))
+		add_box("wood_dark", p + Vector3(0, height * 0.5, 0), Vector3(0.09, height, 0.09))
+	for rail in [0.35, 0.75]:
+		var mid := (from + to) * 0.5 + Vector3(0, height * rail, 0)
+		add_box_xf("wood", Transform3D(Basis(Quaternion(Vector3.UP, d.normalized())),
+			mid), Vector3(0.05, 0.08, length))
+	_collider((from + to) * 0.5 + Vector3(0, height * 0.5, 0),
+		Vector3(absf(d.x) + 0.12, height, absf(d.z) + 0.12))
+
+
+# --- Zona residencial -------------------------------------------------------
+
+func _build_residential() -> void:
+	add_box("cobble", Vector3(0, 0.012, 0), Vector3(9.0, 0.04, 58.0))
+	for side in [-1.0, 1.0]:
+		var s: float = side
+		add_box("sidewalk", Vector3(s * 6.6, 0.045, 0), Vector3(4.2, 0.09, 58.0))
+		for i in range(4):
+			var z := -21.0 + float(i) * 14.0
+			_add_house(s * 13.4, z, s, i)
+		# Cercas entre casas y tendederos.
+		for i in range(3):
+			var z0 := -28.0 + float(i) * 14.0
+			_fence(Vector3(s * 9.6, 0.0, z0), Vector3(s * 9.6, 0.0, z0 + 6.5))
+		_add_barrel(Vector3(s * 10.6, 0.0, -6.0))
+		_add_barrel(Vector3(s * 10.6, 0.0, 10.0))
+		_add_crates(Vector3(s * 10.8, 0.0, -18.0), s * 0.2)
+	# Fuente/plaza central al fondo.
+	add_cyl("curb", Vector3(0, 0.0, 24.0), 2.2, 0.6)
+	add_cyl("glass", Vector3(0, 0.6, 24.0), 1.8, 0.06)
+	add_box("soil", Vector3(0, 0.05, 24.0), Vector3(4.6, 0.10, 4.6), 0.0, 2.2)
+	_add_hedgehog(Vector3(-3.0, 0.0, 2.0), 0.3)
+	_add_hedgehog(Vector3(3.4, 0.0, -12.0), 1.0)
+	_add_rubble_heap(Vector3(6.5, 0.04, 20.0), Vector3(2.4, 0.9, 2.6), 12)
+	_add_tree(Vector3(-4.0, 0.0, 16.0), 1.0)
+	_add_tree(Vector3(4.2, 0.0, -2.0), 0.85)
+	for z in [-24.0, -16.0, -8.0, 0.0, 8.0, 16.0, 24.0]:
+		_mark_spawn(Vector3(_rng.randf_range(-3.0, 3.0), 0.05, z))
+	for p in [Vector3(-10.5, 0.05, -21.0), Vector3(10.4, 0.05, -7.0), Vector3(-10.6, 0.05, 7.0), Vector3(10.5, 0.05, 21.0)]:
+		_mark_loot(p)
+
+
+func _add_house(x: float, z: float, side: float, index: int) -> void:
+	var h := 3.6 + float(index % 3) * 0.9
+	var w := 7.0
+	var d := 9.6
+	var ruin := index == 2
+	var body_h := h * (0.55 if ruin else 1.0)
+	add_box("plaster_damaged" if ruin else ("plaster_warm" if index % 2 == 0 else "plaster_grey"),
+		Vector3(x, body_h * 0.5, z), Vector3(w, body_h, d))
+	_collider(Vector3(x, body_h * 0.5, z), Vector3(w, body_h, d))
+	if not ruin:
+		# Tejado a dos aguas.
+		for sgn in [-1.0, 1.0]:
+			var sg: float = sgn
+			add_box_xf("roof", Transform3D(Basis(Vector3(0, 0, 1), sg * 0.38),
+				Vector3(x + sg * w * 0.25, h + 0.55, z)), Vector3(w * 0.58, 0.14, d + 0.5))
+		add_box("curb", Vector3(x, h + 0.2, z), Vector3(w + 0.3, 0.2, d + 0.3))
+	else:
+		add_box("brick_ruin", Vector3(x, body_h + 0.3, z), Vector3(w + 0.2, 0.5, d + 0.2))
+		for k in range(8):
+			add_box_xf("brick_ruin", Transform3D(Basis.from_euler(Vector3(_rng.randf_range(-0.3, 0.3), _rng.randf_range(0, TAU), _rng.randf_range(-0.3, 0.3))),
+				Vector3(x + _rng.randf_range(-w * 0.4, w * 0.4), body_h + _rng.randf_range(0.2, 1.2), z + _rng.randf_range(-d * 0.4, d * 0.4))),
+				Vector3(_rng.randf_range(0.3, 0.9), _rng.randf_range(0.2, 0.5), _rng.randf_range(0.3, 0.8)))
+	var face_x := x - side * (w * 0.5)
+	var dir := -side
+	# Puerta y ventanas hacia la calle.
+	add_box("wood_dark", Vector3(face_x + dir * 0.02, 1.05, z + d * 0.18), Vector3(0.10, 2.1, 1.1))
+	add_box("concrete", Vector3(face_x + dir * 0.06, 2.25, z + d * 0.18), Vector3(0.16, 0.22, 1.5))
+	_window_on_x(face_x, dir, 1.7, z - d * 0.22)
+	if not ruin:
+		_window_on_x(face_x, dir, 2.9, z - d * 0.22)
+		_window_on_x(face_x, dir, 2.9, z + d * 0.18)
+
+
+# --- Carretera militar ------------------------------------------------------
+
+func _build_road() -> void:
+	# Calzada de hormigón agrietada.
+	add_box("concrete", Vector3(0, 0.015, 0), Vector3(12.0, 0.05, 58.0))
+	add_box("curb", Vector3(-6.3, 0.06, 0), Vector3(0.5, 0.14, 58.0))
+	add_box("curb", Vector3(6.3, 0.06, 0), Vector3(0.5, 0.14, 58.0))
+	for i in range(14):
+		var z := -27.0 + float(i) * 4.0
+		add_box("dark", Vector3(_rng.randf_range(-4.5, 4.5), 0.045, z), Vector3(_rng.randf_range(0.5, 2.4), 0.01, 0.06), _rng.randf_range(0, TAU), 1.0)
+	# Zanjas laterales.
+	for side in [-1.0, 1.0]:
+		var s: float = side
+		add_box("soil", Vector3(s * 8.6, -0.05, 0), Vector3(3.6, 0.06, 58.0), 0.0, 2.2)
+		# Postes telegráficos.
+		for i in range(5):
+			var z := -24.0 + float(i) * 12.0
+			add_cyl("wood_dark", Vector3(s * 9.6, 0.0, z), 0.10, 5.0)
+			add_box("wood_dark", Vector3(s * 9.6, 4.7, z), Vector3(1.6, 0.10, 0.10))
+			for k in [-0.6, 0.6]:
+				add_box("glass", Vector3(s * 9.6 + float(k), 4.9, z), Vector3(0.08, 0.16, 0.08), 0.0, 1.0)
+	# Puesto de control con barricadas.
+	_add_barricade(Vector3(-2.4, 0.0, -6.0), 0.1)
+	_add_barricade(Vector3(3.0, 0.0, -6.6), -0.12)
+	_add_sandbag_wall(Vector3(0.0, 0.02, 6.0), 5.0, 0.0)
+	_add_sandbag_wall(Vector3(-5.0, 0.02, -18.0), 3.4, PI * 0.5)
+	# Vehículos abandonados.
+	_add_wrecked_truck(Vector3(4.3, 0.02, 10.0), 0.18)
+	_add_wrecked_truck(Vector3(-4.0, 0.02, -16.0), PI - 0.3)
+	_add_crates(Vector3(-4.6, 0.0, 8.0), 0.4)
+	_add_barrel(Vector3(5.4, 0.0, -10.0))
+	_add_barrel(Vector3(4.9, 0.0, -9.2))
+	_add_hedgehog(Vector3(0.0, 0.0, -22.0), 0.4)
+	_add_street_lamp(Vector3(-6.9, 0.0, 0.0), 1.0, 0.0)
+	_add_street_lamp(Vector3(6.9, 0.0, -13.0), -1.0, 0.1)
+	for z in [-24.0, -16.0, -8.0, 0.0, 8.0, 16.0, 24.0]:
+		_mark_spawn(Vector3(_rng.randf_range(-5.0, 5.0), 0.05, z))
+	for p in [Vector3(-4.6, 0.05, 8.4), Vector3(5.2, 0.05, -9.4), Vector3(0.0, 0.05, 6.6), Vector3(-4.2, 0.05, -15.6)]:
+		_mark_loot(p)
+
+
+# --- Bosque -----------------------------------------------------------------
+
+func _build_forest() -> void:
+	# Sendero de tierra serpenteante.
+	for i in range(12):
+		var z := -29.0 + float(i) * 5.0
+		add_box("soil", Vector3(sin(float(i) * 0.5) * 3.0, 0.03, z), Vector3(6.0, 0.02, 5.4), 0.0, 2.2)
+	# Árboles: rejilla con jitter, dejando libre el sendero central aproximado.
+	for i in range(8):
+		for j in range(8):
+			var x := -27.0 + float(i) * 7.7 + _rng.randf_range(-2.2, 2.2)
+			var z := -27.0 + float(j) * 7.7 + _rng.randf_range(-2.2, 2.2)
+			if absf(x - sin(z * 0.18) * 3.0) < 4.2:
+				continue
+			_add_tree(Vector3(x, 0.0, z), _rng.randf_range(0.7, 1.3))
+			_collider(Vector3(x, 1.6, z), Vector3(0.55, 3.2, 0.55))
+	for i in range(22):
+		_add_bush(Vector3(_rng.randf_range(-27.0, 27.0), 0.0, _rng.randf_range(-27.0, 27.0)), _rng.randf_range(0.5, 1.0))
+	# Troncos caídos y rocas.
+	_beam(Vector3(-12.0, 0.35, 9.0), Vector3(-6.0, 0.9, 13.0), 0.28, "bark")
+	_beam(Vector3(14.0, 0.3, -8.0), Vector3(8.0, 0.7, -12.0), 0.24, "bark")
+	for i in range(10):
+		var p := Vector3(_rng.randf_range(-26.0, 26.0), 0.15, _rng.randf_range(-26.0, 26.0))
+		add_sphere("concrete", p, Vector3(_rng.randf_range(0.5, 1.4), _rng.randf_range(0.3, 0.7), _rng.randf_range(0.5, 1.4)))
+	# Pozo de tirador y sacos.
+	_add_sandbag_wall(Vector3(0.0, 0.02, -4.0), 3.2, 0.4)
+	_add_sandbag_wall(Vector3(-8.0, 0.02, -18.0), 2.8, PI * 0.5)
+	_add_foxhole(Vector3(6.0, 0.0, 4.0))
+	_add_foxhole(Vector3(-4.0, 0.0, -10.0))
+	_add_crates(Vector3(-3.5, 0.0, 14.0), 0.2)
+	_add_barrel(Vector3(4.2, 0.0, 15.0))
+	for z in [-24.0, -16.0, -8.0, 0.0, 8.0, 16.0, 24.0]:
+		_mark_spawn(Vector3(sin(z * 0.18) * 3.0 + _rng.randf_range(-2.0, 2.0), 0.05, z))
+	for p in [Vector3(-3.2, 0.05, 14.2), Vector3(4.4, 0.05, 15.2), Vector3(0.0, 0.05, -4.0), Vector3(6.2, 0.05, 4.2)]:
+		_mark_loot(p)
+
+
+func _add_foxhole(pos: Vector3) -> void:
+	# Foso bajo y parapeto de sacos alrededor.
+	add_cyl("soil", pos + Vector3(0, -0.02, 0), 1.8, 0.05, Vector3.ZERO)
+	for i in range(6):
+		var a := TAU * float(i) / 6.0
+		add_sandbag("sandbag", pos + Vector3(cos(a) * 1.7, 0.22, sin(a) * 1.7), a, 0.62, 0.23, 0.38)
+		add_sandbag("sandbag_dark", pos + Vector3(cos(a) * 1.6, 0.44, sin(a) * 1.6), a, 0.62, 0.23, 0.38)
+	_collider(pos + Vector3(0, 0.3, 0), Vector3(3.4, 0.6, 3.4))
+
+
+# --- Trincheras -------------------------------------------------------------
+
+func _build_trenches() -> void:
+	# Red de trincheras: parapetos de tierra a ambos lados de corredores de 3.6 m.
+	_trench_x(0.0, -26.0, 26.0)
+	_trench_x(-14.0, -20.0, 20.0)
+	_trench_x(14.0, -20.0, 20.0)
+	_trench_z(-12.0, -16.0, 16.0)
+	_trench_z(12.0, -16.0, 16.0)
+	# Puestos de tiro y nidos de ametralladora.
+	_add_bunker(Vector3(0.0, 0.0, -16.0), 0.0, true)
+	_add_bunker(Vector3(0.0, 0.0, 16.0), PI, true)
+	_add_sandbag_wall(Vector3(-20.0, 0.02, -7.0), 4.0, PI * 0.5)
+	_add_sandbag_wall(Vector3(20.0, 0.02, 7.0), 4.0, PI * 0.5)
+	# Tablones de paso, cajas y alambre.
+	for i in range(10):
+		var x := -24.0 + float(i) * 5.0
+		add_box("wood", Vector3(x, 0.035, _rng.randf_range(-0.6, 0.6)), Vector3(2.2, 0.03, 0.9), _rng.randf_range(-0.2, 0.2))
+	_add_crates(Vector3(-22.0, 0.0, -15.0), 0.1)
+	_add_crates(Vector3(22.0, 0.0, 15.0), -0.2)
+	_add_barrel(Vector3(-23.0, 0.0, 15.0))
+	_add_barrel(Vector3(23.0, 0.0, -15.0))
+	_add_stretcher(Vector3(8.0, 0.0, 0.0))
+	for x in [-20.0, -12.0, -4.0, 4.0, 12.0, 20.0]:
+		_mark_spawn(Vector3(x, 0.05, _rng.randf_range(-1.5, 1.5)))
+	for p in [Vector3(-22.0, 0.05, -15.0), Vector3(22.0, 0.05, 15.0), Vector3(-23.0, 0.05, 15.0), Vector3(8.0, 0.05, 0.0)]:
+		_mark_loot(p)
+
+
+func _trench_x(z: float, x0: float, x1: float) -> void:
+	var mid := (x0 + x1) * 0.5
+	var length := x1 - x0
+	for side in [-1.0, 1.0]:
+		var s: float = side
+		add_box("soil", Vector3(mid, 0.6, z + s * 2.4), Vector3(length, 1.2, 1.1))
+		_collider(Vector3(mid, 0.6, z + s * 2.4), Vector3(length, 1.2, 1.1))
+		_add_sandbag_wall(Vector3(mid, 1.22, z + s * 2.4), length - 0.4, PI * 0.5, 1)
+	# Suelo de tablones del corredor.
+	add_box("wood", Vector3(mid, 0.02, z), Vector3(length, 0.04, 3.4))
+
+
+func _trench_z(x: float, z0: float, z1: float) -> void:
+	var mid := (z0 + z1) * 0.5
+	var length := z1 - z0
+	for side in [-1.0, 1.0]:
+		var s: float = side
+		add_box("soil", Vector3(x + s * 2.4, 0.6, mid), Vector3(1.1, 1.2, length))
+		_collider(Vector3(x + s * 2.4, 0.6, mid), Vector3(1.1, 1.2, length))
+		_add_sandbag_wall(Vector3(x + s * 2.4, 1.22, mid), length - 0.4, 0.0, 1)
+	add_box("wood", Vector3(x, 0.02, mid), Vector3(3.4, 0.04, length))
+
+
+func _add_stretcher(pos: Vector3) -> void:
+	add_box("wood", pos + Vector3(0, 0.22, 0), Vector3(0.7, 0.05, 2.0))
+	add_box("plaster_grey", pos + Vector3(0, 0.27, 0), Vector3(0.55, 0.05, 1.8))
+	for s in [-1.0, 1.0]:
+		add_cyl("wood_dark", pos + Vector3(-0.34, 0.0, float(s) * 0.9), 0.04, 0.24)
+		add_cyl("wood_dark", pos + Vector3(0.34, 0.0, float(s) * 0.9), 0.04, 0.24)
+
+
+# --- Puesto de suministros --------------------------------------------------
+
+func _build_supply() -> void:
+	# Zona vallada con tiendas, pilas de cajas y depósitos.
+	_fence(Vector3(-20.0, 0.0, -18.0), Vector3(20.0, 0.0, -18.0), 1.6)
+	_fence(Vector3(-20.0, 0.0, -18.0), Vector3(-20.0, 0.0, 18.0), 1.6)
+	_fence(Vector3(20.0, 0.0, -18.0), Vector3(20.0, 0.0, 18.0), 1.6)
+	for i in range(3):
+		_add_tent(Vector3(-14.0 + float(i) * 13.0, 0.0, 6.0))
+	# Mesas de munición y cajas.
+	for i in range(6):
+		_add_crates(Vector3(-16.0 + float(i) * 6.4, 0.0, -8.0), _rng.randf_range(-0.3, 0.3))
+		_add_barrel(Vector3(-14.0 + float(i) * 6.0, 0.0, -13.0))
+	_add_wrecked_truck(Vector3(0.0, 0.02, -14.5), PI * 0.5)
+	# Camión de suministros intacto (cabina + caja).
+	_add_supply_truck(Vector3(-12.0, 0.0, -2.0), 0.4)
+	# Poste con bandera y faroles.
+	add_cyl("metal", Vector3(18.0, 0.0, 0.0), 0.07, 6.0)
+	add_box("plaster_grey", Vector3(19.2, 5.4, 0.0), Vector3(2.3, 1.4, 0.06))
+	_add_street_lamp(Vector3(-19.0, 0.0, 0.0), 1.0, 0.0)
+	for z in [-14.0, -8.0, 0.0, 8.0, 14.0]:
+		_mark_spawn(Vector3(_rng.randf_range(-6.0, 6.0), 0.05, z))
+	for p in [Vector3(-14.0, 0.05, -7.6), Vector3(-7.6, 0.05, -7.6), Vector3(-1.2, 0.05, -7.6), Vector3(4.4, 0.05, -7.6), Vector3(-12.0, 0.05, -13.0)]:
+		_mark_loot(p)
+
+
+func _add_tent(pos: Vector3) -> void:
+	# Tienda A-frame de campaña.
+	for s in [-1.0, 1.0]:
+		var sg: float = s
+		add_box_xf("concrete" if sg > 0 else "plaster_grey",
+			Transform3D(Basis(Vector3(0, 0, 1), sg * 0.62), pos + Vector3(sg * 1.15, 1.1, 0)),
+			Vector3(2.6, 0.06, 4.2))
+	add_box("dark", pos + Vector3(0, 1.0, -2.02), Vector3(4.1, 2.0, 0.08), 0.0, 1.0)
+	_collider(pos + Vector3(0, 1.0, 0), Vector3(4.2, 2.0, 4.3))
+	# Cajas dentro.
+	_add_crates_inline(pos + Vector3(0.8, 0.0, 0.6))
+
+
+func _add_crates_inline(pos: Vector3) -> void:
+	add_box("wood", pos + Vector3(0, 0.3, 0), Vector3(0.9, 0.6, 0.7))
+	add_box("wood_dark", pos + Vector3(0, 0.62, 0), Vector3(0.94, 0.06, 0.74))
+
+
+func _add_supply_truck(pos: Vector3, yaw: float) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	add_box_xf("metal_green", Transform3D(b, pos + b * Vector3(0, 1.0, -1.6)), Vector3(2.0, 1.3, 1.6))
+	add_box_xf("glass", Transform3D(b, pos + b * Vector3(0, 1.45, -2.35)), Vector3(1.7, 0.5, 0.06))
+	add_box_xf("metal_green", Transform3D(b, pos + b * Vector3(0, 1.25, 0.9)), Vector3(2.2, 2.3, 3.4))
+	add_box_xf("wood", Transform3D(b, pos + b * Vector3(0, 0.55, 0.9)), Vector3(2.2, 0.12, 3.4))
+	for sx in [-1.0, 1.0]:
+		for wz in [-1.7, 1.5]:
+			add_box_xf("rubber", Transform3D(b * Basis(Vector3(0, 0, 1), PI * 0.5), pos + b * Vector3(float(sx) * 1.0, 0.45, float(wz))), Vector3(0.9, 0.32, 0.9))
+	_collider(pos + Vector3(0, 1.1, 0), Vector3(2.4, 2.2, 6.0), yaw)
+
+
+# --- Base militar enemiga ---------------------------------------------------
+
+func _build_enemy_base() -> void:
+	# Perímetro con alambrada y puerta.
+	for i in range(10):
+		var x := -25.0 + float(i) * 5.0
+		if absf(x) < 4.0:
+			continue
+		_add_barbed_wire(Vector3(x, 0.0, -20.0), Vector3(x + 5.0, 0.0, -20.0))
+	for i in range(8):
+		var z := -20.0 + float(i) * 5.0
+		_add_barbed_wire(Vector3(-22.0, 0.0, z), Vector3(-22.0, 0.0, z + 5.0))
+		_add_barbed_wire(Vector3(22.0, 0.0, z), Vector3(22.0, 0.0, z + 5.0))
+	_add_bunker(Vector3(-15.0, 0.0, 0.0), 0.0)
+	_add_bunker(Vector3(15.0, 0.0, 0.0), PI)
+	_add_watchtower(Vector3(18.0, 0.0, -14.0))
+	_add_watchtower(Vector3(-18.0, 0.0, 14.0))
+	_add_barracks(Vector3(0.0, 0.0, 12.0), 0.0)
+	_add_barracks(Vector3(0.0, 0.0, -10.0), PI)
+	_add_supply_truck(Vector3(8.0, 0.0, -4.0), PI * 0.5)
+	_add_wrecked_truck(Vector3(-8.0, 0.02, 5.0), 0.3)
+	_add_sandbag_wall(Vector3(0.0, 0.02, -18.0), 6.0, 0.0)
+	_add_sandbag_wall(Vector3(-10.0, 0.02, 6.0), 3.4, PI * 0.5)
+	_add_hedgehog(Vector3(5.0, 0.0, -16.0), 0.2)
+	add_cyl("metal", Vector3(0.0, 0.0, 0.0), 0.08, 7.0)
+	add_box("dark", Vector3(1.3, 6.2, 0.0), Vector3(2.4, 1.5, 0.05))
+	for z in [-16.0, -10.0, -4.0, 2.0, 8.0, 14.0]:
+		_mark_spawn(Vector3(_rng.randf_range(-8.0, 8.0), 0.05, z))
+	for p in [Vector3(8.0, 0.05, -5.5), Vector3(-8.0, 0.05, 5.6), Vector3(0.0, 0.05, 18.0), Vector3(18.0, 0.05, -12.0)]:
+		_mark_loot(p)
+
+
+func _add_bunker(pos: Vector3, yaw: float, open_top: bool = false) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	# Muros de hormigón gruesos.
+	add_box_xf("concrete", Transform3D(b, pos + b * Vector3(0, 0.9, -2.2)), Vector3(6.4, 1.8, 0.8))
+	add_box_xf("concrete", Transform3D(b, pos + b * Vector3(-2.8, 0.9, 0)), Vector3(0.8, 1.8, 4.4))
+	add_box_xf("concrete", Transform3D(b, pos + b * Vector3(2.8, 0.9, 0)), Vector3(0.8, 1.8, 4.4))
+	add_box_xf("concrete", Transform3D(b, pos + b * Vector3(0, 0.9, 2.2)), Vector3(6.4, 1.8, 0.8))
+	if not open_top:
+		add_box_xf("concrete", Transform3D(b, pos + b * Vector3(0, 2.0, 0)), Vector3(7.0, 0.5, 5.2))
+	# Tronera frontal.
+	add_box_xf("dark", Transform3D(b, pos + b * Vector3(0, 1.35, -2.62)), Vector3(3.4, 0.4, 0.1))
+	_collider(pos + b * Vector3(0, 0.9, -2.2), Vector3(6.4, 1.8, 0.8), yaw)
+	_collider(pos + b * Vector3(-2.8, 0.9, 0), Vector3(0.8, 1.8, 4.4), yaw)
+	_collider(pos + b * Vector3(2.8, 0.9, 0), Vector3(0.8, 1.8, 4.4), yaw)
+	_collider(pos + b * Vector3(0, 0.9, 2.2), Vector3(6.4, 1.8, 0.8), yaw)
+	_add_crates_inline(pos + b * Vector3(-1.4, 0, 0.6))
+
+
+func _add_watchtower(pos: Vector3) -> void:
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			add_box("wood_dark", pos + Vector3(float(sx) * 1.4, 3.0, float(sz) * 1.4), Vector3(0.22, 6.0, 0.22))
+			# Cruces de refuerzo.
+			add_box_xf("wood", Transform3D(Basis(Vector3(0, 0, 1), 0.6), pos + Vector3(float(sx) * 1.4, 2.0, float(sz) * 1.4)), Vector3(0.12, 3.0, 0.12))
+	add_box("wood", pos + Vector3(0, 6.0, 0), Vector3(3.6, 0.22, 3.6))
+	# Barandilla y techo.
+	for s in [-1.0, 1.0]:
+		add_box("wood_dark", pos + Vector3(float(s) * 1.7, 6.7, 0), Vector3(0.1, 1.2, 3.4))
+		add_box("wood_dark", pos + Vector3(0, 6.7, float(s) * 1.7), Vector3(3.4, 1.2, 0.1))
+	add_box_xf("roof", Transform3D(Basis(Vector3(0, 0, 1), 0.12), pos + Vector3(0, 7.5, 0)), Vector3(4.4, 0.16, 4.4))
+	# Escalera.
+	for i in range(8):
+		add_box("wood", pos + Vector3(-1.4, 0.4 + float(i) * 0.72, -2.0 + float(i) * 0.28), Vector3(1.1, 0.08, 0.3))
+	_collider(pos + Vector3(0, 3.0, 0), Vector3(3.2, 6.0, 3.2))
+
+
+func _add_barracks(pos: Vector3, yaw: float) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	add_box_xf("plaster_green", Transform3D(b, pos + Vector3(0, 1.5, 0)), Vector3(9.0, 3.0, 5.0))
+	_collider(pos + Vector3(0, 1.5, 0), Vector3(9.0, 3.0, 5.0), yaw)
+	for sgn in [-1.0, 1.0]:
+		var sg: float = sgn
+		add_box_xf("roof", Transform3D(b * Basis(Vector3(0, 0, 1), sg * 0.4), pos + b * Vector3(sg * 2.2, 3.5, 0)), Vector3(4.9, 0.14, 5.4))
+	# Puerta y ventanas.
+	add_box_xf("wood_dark", Transform3D(b, pos + b * Vector3(0, 1.0, 2.52)), Vector3(1.2, 2.0, 0.08))
+	for x in [-3.0, 3.0]:
+		add_box_xf("dark", Transform3D(b, pos + b * Vector3(x, 1.7, 2.52)), Vector3(1.1, 0.9, 0.06))
+
+
+func _add_barbed_wire(from: Vector3, to: Vector3) -> void:
+	add_rod("metal", from + Vector3(0, 0.4, 0), to + Vector3(0, 0.4, 0), 0.015)
+	add_rod("metal", from + Vector3(0, 0.8, 0), to + Vector3(0, 0.8, 0), 0.015)
+	add_rod("metal", from + Vector3(0, 1.2, 0), to + Vector3(0, 1.2, 0), 0.015)
+	var steps := maxi(2, int(from.distance_to(to) / 0.6))
+	for i in range(steps):
+		var p := from.lerp(to, float(i) / float(steps))
+		add_box_xf("metal", Transform3D(Basis.from_euler(Vector3(_rng.randf_range(0, TAU), _rng.randf_range(0, TAU), _rng.randf_range(0, TAU))), p + Vector3(0, 0.8, 0)), Vector3(0.22, 0.02, 0.02))
+		if i % 2 == 0:
+			add_box("metal", p + Vector3(0, 0.6, 0), Vector3(0.07, 1.2, 0.07))
+
+
+# --- Zona industrial --------------------------------------------------------
+
+func _build_industrial() -> void:
+	_add_factory(Vector3(0.0, 0.0, 2.0))
+	# Chimeneas.
+	for p in [Vector3(-20.0, 0.0, -16.0), Vector3(-24.0, 0.0, -6.0)]:
+		add_cyl("brick", p, 1.4, 14.0)
+		add_cyl("curb", p + Vector3(0, 14.0, 0), 1.55, 0.5)
+	# Depósitos cilíndricos.
+	for i in range(3):
+		add_cyl("metal_green", Vector3(16.0 + float(i) * 4.0, 0.0, -14.0), 1.8, 4.0)
+		add_cyl("rust", Vector3(16.0 + float(i) * 4.0, 4.0, -14.0), 1.85, 0.2)
+	# Tuberías elevadas.
+	add_rod("rust", Vector3(-24.0, 3.2, 12.0), Vector3(20.0, 3.2, 12.0), 0.18)
+	add_rod("rust", Vector3(-24.0, 3.2, 12.0), Vector3(-24.0, 3.2, -16.0), 0.18)
+	for i in range(8):
+		add_box("metal", Vector3(-20.0 + float(i) * 5.5, 1.6, 12.0), Vector3(0.16, 3.2, 0.16))
+	# Vías del tren.
+	for i in range(2):
+		add_box("metal", Vector3(0, 0.06, -22.0 + float(i) * 1.5), Vector3(58.0, 0.08, 0.12))
+	for i in range(30):
+		add_box("wood_dark", Vector3(-29.0 + float(i) * 2.0, 0.03, -21.25), Vector3(0.5, 0.08, 3.0))
+	# Vagones volcados y contenedores.
+	_add_train_wagon(Vector3(-12.0, 0.0, -20.0), 0.0)
+	_add_train_wagon(Vector3(10.0, 0.0, -19.6), 0.15)
+	for i in range(4):
+		add_box("rust" if i % 2 == 0 else "metal_green", Vector3(22.0, 1.25, 8.0 + float(i) * 3.2), Vector3(2.4, 2.5, 3.0), 0.08 * float(i))
+		_collider(Vector3(22.0, 1.25, 8.0 + float(i) * 3.2), Vector3(2.4, 2.5, 3.0))
+	_add_crates(Vector3(-18.0, 0.0, 8.0), 0.3)
+	_add_barrel(Vector3(-22.0, 0.0, 4.0))
+	_add_barrel(Vector3(-21.0, 0.0, 3.2))
+	for z in [-20.0, -14.0, -8.0, -2.0, 4.0, 10.0, 16.0]:
+		_mark_spawn(Vector3(_rng.randf_range(-8.0, 8.0), 0.05, z))
+	for p in [Vector3(-18.0, 0.05, 8.4), Vector3(22.0, 0.05, 5.0), Vector3(-21.5, 0.05, 3.6), Vector3(0.0, 0.05, -8.0)]:
+		_mark_loot(p)
+
+
+func _add_factory(pos: Vector3) -> void:
+	var w := 30.0
+	var d := 22.0
+	var h := 9.0
+	# Muros laterales y trasero.
+	add_box("concrete", pos + Vector3(-w * 0.5, h * 0.5, 0), Vector3(0.7, h, d))
+	_collider(pos + Vector3(-w * 0.5, h * 0.5, 0), Vector3(0.7, h, d))
+	add_box("concrete", pos + Vector3(w * 0.5, h * 0.5, 0), Vector3(0.7, h, d))
+	_collider(pos + Vector3(w * 0.5, h * 0.5, 0), Vector3(0.7, h, d))
+	add_box("brick_ruin", pos + Vector3(0, h * 0.5, -d * 0.5), Vector3(w, h, 0.7))
+	_collider(pos + Vector3(0, h * 0.5, -d * 0.5), Vector3(w, h, 0.7))
+	# Fachada con dos huecos de portón.
+	for s in [-1.0, 1.0]:
+		var sg: float = s
+		add_box("concrete", pos + Vector3(sg * 11.0, h * 0.5, d * 0.5), Vector3(8.0, h, 0.7))
+		_collider(pos + Vector3(sg * 11.0, h * 0.5, d * 0.5), Vector3(8.0, h, 0.7))
+	add_box("concrete", pos + Vector3(0, h * 0.75, d * 0.5), Vector3(14.0, h * 0.5, 0.7))
+	# Techo con lucernarios.
+	add_box("roof", pos + Vector3(0, h + 0.2, 0), Vector3(w + 1.0, 0.4, d + 1.0))
+	for i in range(4):
+		add_box("glass", pos + Vector3(-9.0 + float(i) * 6.0, h + 0.45, 0), Vector3(2.8, 0.1, d * 0.7))
+	# Estructura interior: pilares, viga puente y maquinaria.
+	for i in range(4):
+		for s in [-1.0, 1.0]:
+			add_box("metal", pos + Vector3(float(s) * 6.0, h * 0.5, -7.0 + float(i) * 5.0), Vector3(0.4, h, 0.4))
+	add_box("metal", pos + Vector3(0, h - 0.6, 0), Vector3(w - 1.0, 0.5, 0.5))
+	add_box_xf("rust", Transform3D(Basis(Vector3.UP, 0.2), pos + Vector3(-8.0, 1.0, -4.0)), Vector3(4.0, 2.0, 2.4))
+	_add_machine(pos + Vector3(4.0, 0.0, -6.0))
+	_add_machine(pos + Vector3(9.0, 0.0, -2.0))
+
+
+func _add_machine(pos: Vector3) -> void:
+	add_box("metal", pos + Vector3(0, 0.8, 0), Vector3(2.6, 1.6, 2.0))
+	add_box("rust", pos + Vector3(0, 1.7, 0), Vector3(1.8, 0.3, 1.4))
+	add_cyl("metal", pos + Vector3(-1.5, 0.0, 0), 0.25, 1.3)
+	add_cyl("metal", pos + Vector3(1.5, 0.0, 0.4), 0.2, 1.1)
+	_collider(pos + Vector3(0, 0.8, 0), Vector3(2.8, 1.6, 2.2))
+
+
+func _add_train_wagon(pos: Vector3, yaw: float) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	add_box_xf("rust", Transform3D(b, pos + Vector3(0, 1.3, 0)), Vector3(2.6, 2.6, 7.0))
+	add_box_xf("wood", Transform3D(b, pos + Vector3(0, 2.4, 0)), Vector3(2.8, 0.2, 7.2))
+	for s in [-1.0, 1.0]:
+		add_box_xf("metal", Transform3D(b, pos + Vector3(float(s) * 1.0, 0.35, 0)), Vector3(0.3, 0.7, 6.4))
+	_collider(pos + Vector3(0, 1.3, 0), Vector3(2.8, 2.6, 7.0), yaw)
+
+
+# --- Puesto de observación ------------------------------------------------
+
+func _build_observation() -> void:
+	# Montículo con anillos de tierra y rocas.
+	for i in range(4):
+		var r := 9.0 - float(i) * 2.0
+		add_cyl("soil", Vector3(0, float(i) * 0.35, 0), r, 0.4)
+	_collider(Vector3(0, 0.7, 0), Vector3(18.0, 1.4, 18.0))
+	# Torre de observación.
+	_add_observation_tower(Vector3(0, 1.4, 0))
+	# Sacos de arena en el borde del montículo.
+	for i in range(10):
+		var a := TAU * float(i) / 10.0
+		_add_sandbag_wall(Vector3(cos(a) * 8.0, 1.35, sin(a) * 8.0), 3.0, a + PI * 0.5, 1)
+	# Materiales: radio, mesa de mapas, cajas.
+	add_box("wood", Vector3(4.0, 1.65, -3.0), Vector3(2.4, 0.1, 1.4))
+	add_box("dark", Vector3(4.0, 1.72, -3.0), Vector3(2.0, 0.06, 1.1), 0.2, 1.0)
+	add_box("metal", Vector3(4.2, 2.0, -3.0), Vector3(0.5, 0.5, 0.4))
+	add_rod("metal", Vector3(4.2, 2.2, -3.0), Vector3(5.6, 5.0, -3.4), 0.02)
+	add_box("metal_green", Vector3(-5.0, 1.8, 2.0), Vector3(1.2, 0.9, 0.8))
+	_add_crates(Vector3(-6.0, 1.4, -4.0), 0.2)
+	_add_tent(Vector3(-12.0, 0.0, 8.0))
+	for i in range(6):
+		_mark_spawn(Vector3(_rng.randf_range(-18.0, 18.0), 0.05, _rng.randf_range(-18.0, 18.0)))
+	for p in [Vector3(4.2, 1.8, -3.0), Vector3(-6.0, 1.45, -4.0), Vector3(-12.0, 0.05, 6.0), Vector3(8.0, 0.05, 6.0)]:
+		_mark_loot(p)
+
+
+func _add_observation_tower(pos: Vector3) -> void:
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			add_box("metal", pos + Vector3(float(sx) * 1.6, 4.0, float(sz) * 1.6), Vector3(0.18, 8.0, 0.18))
+	add_box("metal", pos + Vector3(0, 4.0, -1.6), Vector3(3.4, 0.12, 0.12))
+	add_box("metal", pos + Vector3(0, 6.0, 1.6), Vector3(3.4, 0.12, 0.12))
+	add_box("wood", pos + Vector3(0, 8.0, 0), Vector3(4.2, 0.25, 4.2))
+	for s in [-1.0, 1.0]:
+		add_box("wood_dark", pos + Vector3(float(s) * 2.0, 8.9, 0), Vector3(0.1, 1.5, 4.0))
+		add_box("wood_dark", pos + Vector3(0, 8.9, float(s) * 2.0), Vector3(4.0, 1.5, 0.1))
+	add_box_xf("roof", Transform3D(Basis(Vector3(0, 0, 1), 0.14), pos + Vector3(0, 9.8, 0)), Vector3(5.2, 0.16, 5.2))
+	# Escalera de servicio.
+	for i in range(10):
+		add_box("metal", pos + Vector3(2.0, 0.5 + float(i) * 0.78, 0.0), Vector3(0.9, 0.06, 0.28))
+	_collider(pos + Vector3(0, 4.0, 0), Vector3(3.6, 8.0, 3.6))
+
+
+# --- Campo de batalla abierto ---------------------------------------------
+
+func _build_open_field() -> void:
+	# Cráteres de artillería.
+	for i in range(9):
+		_add_crater(Vector3(_rng.randf_range(-24.0, 24.0), 0.0, _rng.randf_range(-24.0, 24.0)), _rng.randf_range(1.8, 4.2))
+	# Tanques y vehículos destruidos.
+	_add_wrecked_tank(Vector3(-14.0, 0.0, -8.0), 0.4)
+	_add_wrecked_tank(Vector3(15.0, 0.0, 10.0), PI - 0.3)
+	_add_wrecked_truck(Vector3(4.0, 0.02, -18.0), 0.8)
+	# Erizos, alambre y trincheras someras.
+	for i in range(8):
+		_add_hedgehog(Vector3(_rng.randf_range(-24.0, 24.0), 0.0, _rng.randf_range(-24.0, 24.0)), _rng.randf_range(0, TAU))
+	_add_barbed_wire(Vector3(-10.0, 0.0, 20.0), Vector3(10.0, 0.0, 20.0))
+	_add_barbed_wire(Vector3(-18.0, 0.0, -20.0), Vector3(6.0, 0.0, -20.0))
+	_add_sandbag_wall(Vector3(0.0, 0.02, 4.0), 4.4, 0.1)
+	_add_sandbag_wall(Vector3(-6.0, 0.02, -12.0), 3.6, PI * 0.5)
+	# Árboles dispersos y matojos.
+	for i in range(6):
+		_add_tree(Vector3(_rng.randf_range(-26.0, 26.0), 0.0, _rng.randf_range(-26.0, 26.0)), _rng.randf_range(0.7, 1.1))
+	for i in range(10):
+		_add_bush(Vector3(_rng.randf_range(-27.0, 27.0), 0.0, _rng.randf_range(-27.0, 27.0)), _rng.randf_range(0.5, 0.9))
+	_add_crates(Vector3(-2.0, 0.0, 16.0), 0.1)
+	_add_barrel(Vector3(1.0, 0.0, 16.5))
+	for z in [-22.0, -15.0, -8.0, -1.0, 6.0, 13.0, 20.0]:
+		_mark_spawn(Vector3(_rng.randf_range(-10.0, 10.0), 0.05, z))
+	for p in [Vector3(-2.0, 0.05, 16.4), Vector3(1.2, 0.05, 16.8), Vector3(-14.0, 0.05, -6.0), Vector3(15.0, 0.05, 12.0)]:
+		_mark_loot(p)
+
+
+func _add_crater(center: Vector3, radius: float) -> void:
+	# Fondo hundido oscuro y anillo de tierra removida.
+	add_cyl("dark", center + Vector3(0, -0.02, 0), radius * 0.82, 0.05, Vector3.ZERO)
+	for i in range(14):
+		var a := TAU * float(i) / 14.0 + _rng.randf_range(-0.2, 0.2)
+		var r := radius * _rng.randf_range(0.75, 1.05)
+		var p := center + Vector3(cos(a) * r, 0.05, sin(a) * r)
+		add_box_xf("soil", Transform3D(Basis.from_euler(Vector3(_rng.randf_range(-0.4, 0.4), _rng.randf_range(0, TAU), _rng.randf_range(-0.4, 0.4))), p), Vector3(_rng.randf_range(0.5, 1.2), _rng.randf_range(0.15, 0.4), _rng.randf_range(0.5, 1.2)))
+	# Restos metálicos.
+	if _rng.randf() < 0.6:
+		add_box_xf("rust", Transform3D(Basis.from_euler(Vector3(_rng.randf_range(0, TAU), _rng.randf_range(0, TAU), _rng.randf_range(0, TAU))), center + Vector3(0, 0.1, 0)), Vector3(0.6, 0.08, 1.4))
+
+
+func _add_wrecked_tank(pos: Vector3, yaw: float) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	add_box_xf("rust", Transform3D(b, pos + b * Vector3(0, 0.75, 0)), Vector3(3.0, 1.1, 5.4))
+	add_box_xf("rust", Transform3D(b, pos + b * Vector3(0, 1.5, -0.4)), Vector3(2.0, 0.8, 2.2))
+	add_rod("metal", pos + b * Vector3(0, 1.6, -1.4), pos + b * Vector3(0, 1.7, -4.4), 0.09)
+	for s in [-1.0, 1.0]:
+		var sg: float = s
+		add_box_xf("metal", Transform3D(b, pos + b * Vector3(sg * 1.65, 0.45, 0)), Vector3(0.5, 0.9, 5.6))
+		for i in range(5):
+			add_cyl("metal", pos + b * Vector3(sg * 1.65, 0.32, -2.2 + float(i) * 1.05), 0.34, 0.22, Vector3(PI * 0.5, 0, 0))
+	# Torreta abierta y humo de óxido.
+	add_box_xf("dark", Transform3D(b, pos + b * Vector3(0, 1.62, -0.4)), Vector3(1.4, 0.16, 1.4))
+	_collider(pos + b * Vector3(0, 0.9, 0), Vector3(3.6, 1.8, 5.6), yaw)
+
