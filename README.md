@@ -23,6 +23,7 @@ Rama de desarrollo `feature/etapa-17-open-world-survival`. Base funcional con:
 | IA autónoma de supervivientes: percepción visual/acústica, memoria, cobertura, alianzas | Funcional (Etapa 17) |
 | Catálogo de 15 variantes de personaje 3D producidas con Blender | Funcional (Etapa 18) |
 | Infección con cadena, traición, inventario interactivo y contrato multijugador | Funcional (Etapa 19) |
+| Combate desarmado, loot contextual y arranque sin armas estilo DayZ | Funcional (Etapa 20) |
 
 ## Ejecutar
 
@@ -66,7 +67,8 @@ Godot_v4.8-stable_win64_console.exe --headless --path . --fixed-fps 60 --script 
 | `tests/test_etapa_17.gd` | 79 |
 | `tests/test_etapa_18.gd` | 15 |
 | `tests/test_etapa_19.gd` | 88 |
-| **Total** | **734** |
+| `tests/test_etapa_20.gd` | 41 |
+| **Total** | **775** |
 
 ## Estructura
 
@@ -129,6 +131,11 @@ Todo el audio es procedural y original del proyecto.
   (NPC → mutante → NPC) y el inventario es interactivo. La preparación multijugador es
   SOLO un contrato de red (`NetworkContract`): no hay online real. Informe en
   `docs/ETAPA_19_INFORME_FINAL.md` y arquitectura en `docs/ETAPA_19_ARQUITECTURA.md`.
+- Experiencia DayZ (Etapa 20): ningún superviviente humano empieza armado, combate
+  cuerpo a cuerpo con alcance y stamina, loot contextual con armas raras, E abre el
+  inventario interactivo y el arma de referencia tiene UV y animaciones reales.
+  Los personajes siguen siendo variantes de un único modelo CC0 (no AAA).
+  Informe en `docs/ETAPA_20_INFORME_FINAL.md`.
 
 ## Hardware objetivo
 
