@@ -21,6 +21,7 @@ Rama de desarrollo `feature/etapa-17-open-world-survival`. Base funcional con:
 | Modo supervivencia postapocalíptico (10 supervivientes, mutantes, necesidades, fabricación, puntuación) | Jugable v1 (Etapa 16) |
 | Mundo abierto: loot contextual por POI, audio interactivo y sistema acústico para la IA | Funcional (Etapa 17) |
 | IA autónoma de supervivientes: percepción visual/acústica, memoria, cobertura, alianzas | Funcional (Etapa 17) |
+| Catálogo de 15 variantes de personaje 3D producidas con Blender | Funcional (Etapa 18) |
 
 ## Ejecutar
 
@@ -62,7 +63,8 @@ Godot_v4.8-stable_win64_console.exe --headless --path . --fixed-fps 60 --script 
 | `tests/test_etapa_15.gd` | 54 |
 | `tests/test_etapa_16.gd` | 82 |
 | `tests/test_etapa_17.gd` | 79 |
-| **Total** | **635** |
+| `tests/test_etapa_18.gd` | 15 |
+| **Total** | **650** |
 
 ## Estructura
 
@@ -115,6 +117,11 @@ Todo el audio es procedural y original del proyecto.
   procedural por semilla es el contenido (POIs, loot, contaminación, clima, apariciones).
   No hay multijugador online (un jugador humano + 9 NPC), ni guardado desde menú, ni fauna.
   El informe completo está en `docs/ETAPA_17_INFORME_FINAL.md`.
+- Personajes 3D (Etapa 18): 15 variantes GLB en `assets/characters/` producidas con Blender
+  a partir del único modelo CC0 verificado; conservan el rig de 13 huesos y los 7 clips.
+  No son «AAA»: el detalle es limitado por el activo base y el esqueleto. Sus fuentes
+  `.blend` están en `assets/characters/source/` (ignoradas por Godot). El informe completo
+  está en `docs/ETAPA_18_INFORME_FINAL.md`.
 
 ## Hardware objetivo
 
