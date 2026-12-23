@@ -47,6 +47,10 @@ var crafting: CraftingSystem
 var weapon_mods: WeaponModSystem
 var nav: SurvivalNav
 var loot: LootRegistry
+## Sistema acústico compartido por audio e IA (Etapa 17).
+var acoustics: AcousticEventSystem
+## Gestor de audio ambiental y espacial del modo (Etapa 17).
+var audio: AudioManager
 
 var results: Array = []
 var _minute_accum := 0.0
@@ -91,6 +95,8 @@ func _reset_systems() -> void:
 	weapon_mods = null
 	nav = null
 	loot = null
+	acoustics = null
+	audio = null
 	player = null
 	player_link = null
 	player_data = null
@@ -121,6 +127,7 @@ func start_match(duration: int = SurvivalConfig.DEFAULT_DURATION_MIN, seed_in: i
 	duration_minutes = duration
 	time_left = float(duration * 60)
 	final_time_left = SurvivalConfig.FINAL_PHASE_SECONDS
+	NPCDecisionSystem.evaluations = 0
 	_set_state(State.WORLD_GENERATION)
 
 	# --- Generación del mundo (semilla guardada) ---
@@ -167,6 +174,16 @@ func start_match(duration: int = SurvivalConfig.DEFAULT_DURATION_MIN, seed_in: i
 	loot.name = "RecursosDelMundo"
 	world_root.add_child(loot)
 	loot.setup(self, generator, layout)
+
+	acoustics = AcousticEventSystem.new()
+	acoustics.name = "SistemaAcustico"
+	world_root.add_child(acoustics)
+	acoustics.setup(self)
+
+	audio = AudioManager.new()
+	audio.name = "GestorDeAudio"
+	world_root.add_child(audio)
+	audio.setup(self)
 
 	mutants = MutantManager.new()
 	mutants.name = "PoblacionMutante"
@@ -233,6 +250,7 @@ func advance(delta: float) -> void:
 		return
 	elapsed += delta
 	environment.tick(delta)
+	acoustics.tick(delta)
 	survivors.update(delta)
 	mutants.update(delta, player.global_position if is_instance_valid(player) else Vector3.ZERO)
 	loot.update_for(sector_manager.built_ids(), sector_manager.active_ids())

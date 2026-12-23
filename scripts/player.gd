@@ -64,6 +64,8 @@ var mouse_sensitivity := 0.0024
 ## Agacharse: altura de cápsula y de cámara reducidas.
 @export var crouch_speed := 2.4
 var crouching := false
+## Si otro sistema (modo supervivencia) genera los pasos por material.
+var mute_footsteps := false
 var _coyote := 0.0
 var _jump_buffer := 0.0
 var _col: CollisionShape3D
@@ -250,7 +252,7 @@ func _physics_process(delta):
 
 	# Pasos: sonido cada ~2 m recorridos en el suelo.
 	var hspeed:=Vector2(velocity.x,velocity.z).length()
-	if is_on_floor() and hspeed>0.5:
+	if is_on_floor() and hspeed>0.5 and not mute_footsteps:
 		_step_accum+=hspeed*delta
 		if _step_accum>2.0:
 			_step_accum=0.0

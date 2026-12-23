@@ -35,6 +35,11 @@ var _social_target := ""
 var _social_intent := ""
 var _fleeing := false
 var _dead_handled := false
+## Ruidos percibidos recientes (posición APROXIMADA, con incertidumbre).
+var heard_events: Array = []
+## Tiempo restante escondido en cobertura.
+var _hide_time := 0.0
+var _cover_pos := Vector3.ZERO
 
 
 func setup(d: SurvivorData, context) -> void:
@@ -83,7 +88,14 @@ func _physics_process(delta: float) -> void:
 	if tier >= 2:
 		return
 	_attack_cd = maxf(0.0, _attack_cd - delta)
-	if _rest_time > 0.0:
+	if _hide_time > 0.0:
+		_hide_time = maxf(0.0, _hide_time - delta)
+		if global_position.distance_to(_cover_pos) > 1.4:
+			_follow_path(delta)
+		else:
+			velocity.x = move_toward(velocity.x, 0, 8.0 * delta)
+			velocity.z = move_toward(velocity.z, 0, 8.0 * delta)
+	elif _rest_time > 0.0:
 		_rest_time -= delta
 		velocity.x = move_toward(velocity.x, 0, 6.0 * delta)
 		velocity.z = move_toward(velocity.z, 0, 6.0 * delta)
@@ -100,6 +112,7 @@ func _physics_process(delta: float) -> void:
 		adapter.sync_locomotion(delta, velocity, is_on_floor())
 		var aiming := String(current_action.get("kind", "")) in ["defend", "approach_survivor"]
 		adapter.play_aim(aiming)
+		adapter.set_crouch(_hide_time > 0.0)
 
 	_perceive_cd -= delta
 	if _perceive_cd <= 0.0:
@@ -178,6 +191,25 @@ func _perceive() -> void:
 				ctx.scoring.record(data.id, "explore", {"sector": sector})
 
 
+## Recibe un evento acústico del sistema compartido. La posición es aproximada:
+## la incertidumbre crece cuanto más débil llega el sonido.
+func perceive_sound(event: Dictionary) -> void:
+	if ctx == null or ctx.acoustics == null:
+		return
+	var aud: float = ctx.acoustics.audible_to(global_position, event, 1.0, get_rid())
+	if aud < 0.05:
+		return
+	var uncertainty := (1.0 - aud) * 14.0
+	var approx: Vector3 = (event.pos as Vector3) + Vector3(randf_range(-uncertainty, uncertainty), 0.0, randf_range(-uncertainty, uncertainty))
+	heard_events.append({
+		"type": String(event.type), "pos": approx, "intensity": aud,
+		"exact": uncertainty < 2.5, "source": String(event.source), "time": float(event.time),
+	})
+	if heard_events.size() > 6:
+		heard_events.pop_front()
+	data.remember("sonido", "%s (intensidad %.2f)" % [event.type, aud], String(event.source))
+
+
 func _has_los(pos: Vector3) -> bool:
 	if not is_inside_tree():
 		return false
@@ -214,6 +246,33 @@ func _execute(action: Dictionary) -> void:
 		"rest":
 			_rest_time = 8.0
 			data.goal = "descansar"
+		"investigate_sound":
+			var ev: Dictionary = heard_events.pop_back() if not heard_events.is_empty() else {}
+			if not ev.is_empty():
+				_set_destination(ev.pos as Vector3)
+			data.goal = "investigar ruido"
+		"hide":
+			var threat := Vector3.ZERO
+			if not known_mutants.is_empty() and is_instance_valid(known_mutants[0]):
+				threat = (known_mutants[0] as Node3D).global_position
+			elif not heard_events.is_empty():
+				threat = (heard_events[-1].pos as Vector3)
+			_cover_pos = find_cover_position(threat)
+			_hide_time = 7.0
+			_set_destination(_cover_pos if _cover_pos != Vector3.ZERO else global_position)
+			data.goal = "esconderse"
+		"flee_noise":
+			var ev2: Dictionary = heard_events.pop_back() if not heard_events.is_empty() else {}
+			var away := global_position + Vector3(20.0, 0.0, 0.0)
+			if not ev2.is_empty():
+				away = global_position + (global_position - (ev2.pos as Vector3)).normalized() * 26.0
+			_fleeing = true
+			_set_destination(away)
+			data.goal = "huir del ruido"
+		"exploit_noise":
+			heard_events.pop_back()
+			_explore()
+			data.goal = "saquear con el ruido"
 		"seek_loot":
 			var pos: Vector3 = action.target_pos
 			if pos != Vector3.ZERO:
@@ -297,6 +356,8 @@ func _shoot_mutant(mutant: MutantEntity) -> void:
 		damage = int(WeaponModSystem.new().stats_for(weapon).get("damage", 15))
 		if adapter != null:
 			adapter.play_fire()
+	if ctx != null and ctx.acoustics != null:
+		ctx.acoustics.emit_event("gunshot", global_position, 0.9, data.id)
 	if ctx != null and ctx.mutants != null:
 		ctx.mutants.hear_noise(global_position, 25.0)
 	mutant.take_damage(damage, global_position)
@@ -353,10 +414,13 @@ func _do_social(other: SurvivorData, intent: String) -> void:
 			if weapon != "" and data.inventory.use_round():
 				damage = int(WeaponModSystem.new().stats_for(weapon).get("damage", 15))
 			other.take_damage(float(damage), me)
+			other.aggressor_id = me
 			if relations != null:
 				relations.record_attack(me, other.id)
 			if adapter != null:
 				adapter.play_fire()
+			if ctx != null and ctx.acoustics != null:
+				ctx.acoustics.emit_event("gunshot" if weapon != "" else "melee", global_position, 0.9, me)
 			if not other.is_alive():
 				data.kills += 1
 				if ctx.scoring != null:
@@ -368,6 +432,22 @@ func _do_social(other: SurvivorData, intent: String) -> void:
 				other.remember("ayuda", "%s me ayudó" % me, me)
 				if relations != null:
 					relations.record_help(me, other.id)
+		"aliarse":
+			if other.ally_id == "" or other.ally_id == me:
+				data.ally_id = other.id
+				other.ally_id = me
+				if relations != null:
+					relations.adjust(me, other.id, {"trust": 0.12}, true)
+				data.remember("alianza", "aliado con %s" % other.name, other.id)
+				other.remember("alianza", "aliado con %s" % data.name, me)
+		"romper":
+			if data.ally_id == other.id:
+				data.ally_id = ""
+			if other.ally_id == me:
+				other.ally_id = ""
+			if relations != null:
+				relations.adjust(me, other.id, {"trust": -0.2, "hostility": 0.1}, true)
+			data.remember("traicion", "rompió la alianza con %s" % other.name, other.id)
 
 
 func _pair_ready(kind: String, other_id: String) -> bool:
@@ -409,6 +489,33 @@ func _pick_need_item(other: SurvivorData) -> String:
 # ---------------------------------------------------------------------------
 # Movimiento y simulación
 # ---------------------------------------------------------------------------
+
+## Busca una cobertura real cerca: alcanzable y que tape la línea del amenaza.
+func find_cover_position(threat: Vector3) -> Vector3:
+	if not is_inside_tree():
+		return Vector3.ZERO
+	var from := threat
+	if from == Vector3.ZERO:
+		from = global_position + Vector3(0.0, 0.0, -10.0)
+	var best := Vector3.ZERO
+	var best_score := -INF
+	for i in range(8):
+		var a := TAU * float(i) / 8.0
+		var candidate := global_position + Vector3(cos(a), 0.0, sin(a)) * 5.0
+		if test_move(global_transform, candidate - global_position):
+			continue
+		var q := PhysicsRayQueryParameters3D.create(from + Vector3(0, 1.4, 0), candidate + Vector3(0, 1.0, 0))
+		q.exclude = [get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		var score := 0.0
+		if not hit.is_empty():
+			score += 3.0
+		score += clampf(1.0 - absf(candidate.distance_to(from) - 12.0) / 20.0, 0.0, 1.0)
+		if score > best_score:
+			best_score = score
+			best = candidate
+	return best if best_score > 0.0 else Vector3.ZERO
+
 
 func _move_speed() -> float:
 	var base := 3.2

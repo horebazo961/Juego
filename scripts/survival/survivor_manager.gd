@@ -41,6 +41,10 @@ func setup(layout: Dictionary, context, player: SurvivorData) -> void:
 		npc.global_position = sd.spawn_position
 		npc.set_tier(2)  # empieza lejos hasta que el jugador se acerque
 		npcs.append(npc)
+		# Los NPC son oyentes del sistema acústico compartido.
+		var acoustics = ctx.get("acoustics")
+		if acoustics != null:
+			acoustics.register_listener(npc)
 
 
 func _unique_name(used: Dictionary) -> String:

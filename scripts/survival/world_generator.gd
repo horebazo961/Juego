@@ -17,6 +17,43 @@ var layout: Dictionary = {}
 ## Sectores reutilizados, en orden estable (fuente de verdad del mapa).
 var sector_ids: Array = []
 
+## Tablas de loot contextuales por punto de interés: un hospital no suelta
+## munición de fusil y una armería no suelta agua. Cada POI usa solo su tabla.
+const POI_TABLES: Dictionary = {
+	"hospital": {"label": "Hospital", "pool": ["bandage", "antibiotics", "painkillers", "radiation_pills", "disinfectant", "splint", "cloth_scrap", "water_bottle"]},
+	"pharmacy": {"label": "Farmacia", "pool": ["bandage", "painkillers", "radiation_pills", "antibiotics", "water_bottle"]},
+	"houses": {"label": "Viviendas", "pool": ["canned_food", "water_bottle", "cloth_scrap", "backpack", "boots", "rain_coat", "soda", "wood_scrap"]},
+	"shop": {"label": "Tienda saqueada", "pool": ["canned_food", "soda", "water_bottle", "lockpick", "backpack", "duct_tape"]},
+	"gas_station": {"label": "Gasolinera", "pool": ["fuel_can", "soda", "canned_food", "water_bottle", "scrap_metal", "multitool", "duct_tape"]},
+	"checkpoint": {"label": "Puesto de control", "pool": ["rifle_survival", "ammo_rifle", "helmet", "armor_plate", "knife", "bandage"]},
+	"vehicles": {"label": "Vehículos abandonados", "pool": ["fuel_can", "scrap_metal", "spring", "duct_tape", "water_bottle"]},
+	"camp": {"label": "Campamento", "pool": ["dried_meat", "dirty_water", "rope", "wood_scrap", "knife", "bandage"]},
+	"spring": {"label": "Manantial", "pool": ["dirty_water", "water_bottle", "chem"]},
+	"lair": {"label": "Guarida", "pool": ["knife", "dried_meat", "radiation_pills", "gas_mask"]},
+	"armory": {"label": "Armería", "pool": ["rifle_survival", "shotgun_survival", "ammo_rifle", "shells", "armor_plate", "helmet", "repair_kit"]},
+	"barracks": {"label": "Barracones", "pool": ["pistol_survival", "ammo_9mm", "bandage", "canned_food", "water_bottle", "boots"]},
+	"depot": {"label": "Depósito militar", "pool": ["fuel_can", "scrap_metal", "electronics", "spring", "armor_plate"]},
+	"warehouse": {"label": "Almacén", "pool": ["scrap_metal", "wood_scrap", "duct_tape", "spring", "electronics", "multitool", "backpack"]},
+	"workshop": {"label": "Taller", "pool": ["repair_kit", "multitool", "scrap_metal", "bolt_polished", "grip_tape", "stock_wood"]},
+	"generator": {"label": "Generador", "pool": ["fuel_can", "electronics", "scrap_metal", "duct_tape"]},
+	"command_post": {"label": "Puesto de mando", "pool": ["radio", "map_fragment", "note", "rifle_survival", "ammo_rifle", "scope_old"]},
+	"tower": {"label": "Torre de vigilancia", "pool": ["scope_old", "ammo_rifle", "map_fragment", "flashlight"]},
+	"crater": {"label": "Cráter radiactivo", "pool": ["radiation_pills", "gas_mask", "hazmat_vest", "scope_old", "electronics"]},
+	"lab": {"label": "Laboratorio improvisado", "pool": ["radiation_pills", "antibiotics", "chem", "electronics", "note"]},
+}
+
+## POIs que tiene cada tipo de zona (contexto del entorno).
+const ZONE_POIS: Dictionary = {
+	"urban": ["houses", "shop", "gas_station"],
+	"medical": ["hospital", "pharmacy", "houses"],
+	"road": ["gas_station", "checkpoint", "vehicles"],
+	"forest": ["camp", "spring", "lair"],
+	"military": ["armory", "barracks", "depot"],
+	"warehouse": ["warehouse", "workshop", "generator"],
+	"high_risk": ["command_post", "tower"],
+	"contaminated": ["crater", "lab"],
+}
+
 
 func generate(seed_value: int = -1) -> Dictionary:
 	seed = seed_value if seed_value >= 0 else int(Time.get_unix_time_from_system()) ^ randi()
@@ -58,16 +95,27 @@ func _generate_zone(cfg: Dictionary) -> void:
 		"loot_points": [],
 		"loot_pool": _loot_pool_for(zone_type_of(String(meta.type))),
 	}
-	# Puntos de recursos: anillo alrededor del centro del sector, con jitter.
-	var loot_count := 10 + int(meta.mutant_density) * 3
-	for i in range(loot_count):
+	# Puntos de interés con loot contextual: cada edificio usa su propia tabla.
+	var pois := _generate_pois(center, String(meta.type))
+	zone["pois"] = pois
+	for poi in pois:
+		var poi_count := 4 + rng.randi_range(0, 3)
+		var pool: Array = POI_TABLES[String(poi.type)].pool
+		for i in range(poi_count):
+			var angle := rng.randf() * TAU
+			var radius := sqrt(rng.randf()) * float(poi.radius)
+			var pos: Vector3 = (poi.center as Vector3) + Vector3(cos(angle) * radius, 0.05, sin(angle) * radius)
+			zone.loot_points.append(pos)
+			var item := SurvivalItemDB.roll(rng, pool)
+			layout.loot.append({"sector": id, "pos": pos, "item": item, "qty": _qty_for(item), "poi": String(poi.type)})
+	# Recursos sueltos en la calle (contexto general de la zona).
+	for i in range(3 + int(meta.mutant_density)):
 		var angle := rng.randf() * TAU
 		var radius := sqrt(rng.randf()) * (SectorConfig.SIZE * 0.35)
 		var pos := center + Vector3(cos(angle) * radius, 0.05, sin(angle) * radius)
 		zone.loot_points.append(pos)
-		# Precálculo reproducible del objeto de cada punto.
 		var item := SurvivalItemDB.roll(rng, zone.loot_pool)
-		layout.loot.append({"sector": id, "pos": pos, "item": item, "qty": _qty_for(item)})
+		layout.loot.append({"sector": id, "pos": pos, "item": item, "qty": _qty_for(item), "poi": "calle"})
 	# Contaminación ambiental.
 	if zone.contamination >= 0.3:
 		var cont := {
@@ -83,6 +131,43 @@ func _generate_zone(cfg: Dictionary) -> void:
 
 static func zone_type_of(type_name: String) -> String:
 	return type_name
+
+
+## Coloca los POIs de un sector según su tipo, con separación razonable.
+func _generate_pois(center: Vector3, zone_type: String) -> Array:
+	var types: Array = ZONE_POIS.get(zone_type, ["houses", "shop"])
+	var out: Array = []
+	for i in range(types.size()):
+		var poi_type := String(types[i])
+		var placed := false
+		for attempt in range(12):
+			var angle := rng.randf() * TAU
+			var radius := rng.randf_range(9.0, 21.0)
+			var pos := center + Vector3(cos(angle) * radius, 0.05, sin(angle) * radius)
+			var ok := true
+			for existing in out:
+				if (existing.center as Vector3).distance_to(pos) < 9.0:
+					ok = false
+					break
+			if ok:
+				out.append({"type": poi_type, "label": String(POI_TABLES[poi_type].label),
+					"center": pos, "radius": rng.randf_range(5.5, 9.0)})
+				placed = true
+				break
+		if not placed:
+			out.append({"type": poi_type, "label": String(POI_TABLES[poi_type].label),
+				"center": center + Vector3(rng.randf_range(-18, 18), 0.05, rng.randf_range(-18, 18)),
+				"radius": 6.0})
+	return out
+
+
+## Ta bla de loot de un POI concreto (para pruebas e interfaz).
+static func poi_pool(poi_type: String) -> Array:
+	return (POI_TABLES.get(poi_type, {"pool": []}) as Dictionary).pool
+
+
+static func poi_label(poi_type: String) -> String:
+	return String(POI_TABLES.get(poi_type, {"label": poi_type})["label"])
 
 
 func _loot_pool_for(zone_type: String) -> Array:

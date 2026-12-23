@@ -39,6 +39,9 @@ var survived_seconds := 0.0
 var killed_by := ""
 ## Enfriamientos de acciones sociales por pareja ("rob:<id>" -> tiempo).
 var social_cooldowns: Dictionary = {}
+## Alianza temporal actual (id del aliado, "" si ninguna) y último agresor percibido.
+var ally_id := ""
+var aggressor_id := ""
 
 
 func _init(survivor_id: String = "", survivor_name: String = "", player_controlled: bool = false) -> void:
@@ -48,7 +51,7 @@ func _init(survivor_id: String = "", survivor_name: String = "", player_controll
 	needs = SurvivalNeeds.new()
 	inventory = InventoryComponent.new()
 	inventory.owner_id = id
-	personality = {"aggression": 0.5, "cooperation": 0.5, "caution": 0.5, "greed": 0.5, "loyalty": 0.5}
+	personality = {"aggression": 0.5, "cooperation": 0.5, "caution": 0.5, "greed": 0.5, "loyalty": 0.5, "curiosity": 0.5, "risk_tolerance": 0.5}
 	base_personality = personality.duplicate()
 
 

@@ -30,6 +30,10 @@ var _last_health := -1
 var _death_sent := false
 ## Evita el bucle: el daño espejado desde necesidades no vuelve a entrar en ellas.
 var _syncing := false
+## Pasos por material de suelo (el jugador de supervivencia sustituye los suyos).
+var _step_accum := 0.0
+var _steps: AudioStreamPlayer
+var _indoor_cd := 0.0
 
 
 func setup(p, survivor_data: SurvivorData, context) -> void:
@@ -41,8 +45,18 @@ func setup(p, survivor_data: SurvivorData, context) -> void:
 	_base_walk = float(p.walk_speed)
 	_base_sprint = float(p.sprint_speed)
 	_base_crouch = float(p.crouch_speed)
+	# Los pasos los genera este enlace con el material del suelo.
+	p.mute_footsteps = true
+	_steps = AudioStreamPlayer.new()
+	_steps.name = "PasosDeSupervivencia"
+	add_child(_steps)
 	if p.has_signal("damaged"):
 		p.damaged.connect(_on_player_damaged)
+	# Los disparos del jugador alimentan el sistema acústico compartido con la IA.
+	if p.weapon_system != null and p.weapon_system.has_signal("shot_fired"):
+		p.weapon_system.shot_fired.connect(func():
+			if ctx != null and ctx.acoustics != null:
+				ctx.acoustics.emit_event("player_shot", p.global_position, 1.0, "jugador"))
 
 
 func _on_player_damaged(amount) -> void:
@@ -60,11 +74,43 @@ func _damage_protection() -> float:
 	return best
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if player == null or not is_instance_valid(player) or data == null:
 		return
 	_apply_physical_state()
 	_sync_health()
+	_update_footsteps(delta)
+	_update_indoor(delta)
+
+
+## Pasos con el material real del suelo (hormigón, tierra, hierba, metal, madera, agua).
+func _update_footsteps(delta: float) -> void:
+	if not player.is_on_floor() or data.needs.is_dead():
+		return
+	var hspeed := Vector2(player.velocity.x, player.velocity.z).length()
+	if hspeed <= 0.5:
+		return
+	_step_accum += hspeed * delta
+	if _step_accum < 2.0:
+		return
+	_step_accum = 0.0
+	var material := "dirt"
+	if ctx != null and ctx.audio != null:
+		material = ctx.audio.surface_material(player.global_position)
+	_steps.stream = SFX.footstep_material(material)
+	_steps.pitch_scale = randf_range(0.9, 1.1)
+	_steps.volume_db = -15.0
+	_steps.play()
+
+
+## Ajusta el perfil de disparo (interior/exterior) según el techo.
+func _update_indoor(delta: float) -> void:
+	_indoor_cd -= delta
+	if _indoor_cd > 0.0:
+		return
+	_indoor_cd = 0.5
+	if player.weapon_system != null and ctx != null and ctx.audio != null:
+		player.weapon_system.indoor = ctx.audio.is_indoor(player.global_position)
 
 
 ## Aplica salud, energía y hemorragia a la velocidad del jugador.

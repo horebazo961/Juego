@@ -13,6 +13,10 @@ signal menu_requested
 signal panel_toggled(panel: String)
 ## Vuelta al modo clásico de campaña WWII (conservado en la rama legacy).
 signal campaign_requested
+signal resume_requested
+signal restart_requested
+signal quit_to_menu_requested
+signal pause_toggle_requested
 
 var match_ref: SurvivalMatch
 var _duration := SurvivalConfig.DEFAULT_DURATION_MIN
@@ -32,6 +36,10 @@ var _menu: Control
 var _inventory_panel: Control
 var _craft_panel: Control
 var _results_panel: Control
+var _pause_panel: Control
+var _pause_box: VBoxContainer
+var _results_title: Label
+var _score_label: Label
 var _inventory_box: VBoxContainer
 var _craft_box: VBoxContainer
 var _results_box: VBoxContainer
@@ -45,6 +53,7 @@ func _ready() -> void:
 	_build_inventory()
 	_build_crafting()
 	_build_results()
+	_build_pause()
 	hide_all_overlays()
 
 
@@ -131,6 +140,9 @@ func _build_live_panels() -> void:
 	_alive_label = _label("SUPERVIVIENTES: 10", 13, Color(0.9, 0.7, 0.5))
 	_alive_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cv.add_child(_alive_label)
+	_score_label = _label("PUNTOS: 0", 13, Color(0.75, 0.85, 0.95))
+	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cv.add_child(_score_label)
 	_danger_label = _label("", 14, Color(0.95, 0.25, 0.2))
 	_danger_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cv.add_child(_danger_label)
@@ -278,7 +290,8 @@ func _build_crafting() -> void:
 func _build_results() -> void:
 	_results_panel = _overlay()
 	var box := _overlay_content(_results_panel)
-	box.add_child(_label("RESULTADOS DE LA PARTIDA", 24, Color(0.95, 0.8, 0.45)))
+	_results_title = _label("RESULTADOS DE LA PARTIDA", 24, Color(0.95, 0.8, 0.45))
+	box.add_child(_results_title)
 	_results_box = VBoxContainer.new()
 	_results_box.add_theme_constant_override("separation", 4)
 	box.add_child(_results_box)
@@ -295,8 +308,73 @@ func _build_results() -> void:
 	row.add_child(menu)
 
 
+func _build_pause() -> void:
+	_pause_panel = _overlay()
+	var box := _overlay_content(_pause_panel)
+	box.add_child(_label("PAUSA", 24, Color(0.95, 0.8, 0.45)))
+	_pause_box = VBoxContainer.new()
+	_pause_box.add_theme_constant_override("separation", 2)
+	box.add_child(_pause_box)
+	var resume := Button.new()
+	resume.text = "REANUDAR"
+	resume.pressed.connect(func(): resume_requested.emit())
+	box.add_child(resume)
+	var restart := Button.new()
+	restart.text = "REINICIAR PARTIDA"
+	restart.pressed.connect(func(): restart_requested.emit())
+	box.add_child(restart)
+	var menu := Button.new()
+	menu.text = "MENÚ PRINCIPAL"
+	menu.pressed.connect(func(): quit_to_menu_requested.emit())
+	box.add_child(menu)
+
+
+## Abre/cierra la pausa (el árbol de escena se pausa desde SurvivalWorld).
+func toggle_pause() -> void:
+	_pause_panel.visible = not _pause_panel.visible
+	if _pause_panel.visible:
+		update_pause_list()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func is_paused_panel_open() -> bool:
+	return _pause_panel != null and _pause_panel.visible
+
+
+## Esc abre/cierra la pausa. El HUD procesa siempre (aunque el árbol esté en pausa),
+## así que también puede cerrarla.
+func _unhandled_input(event) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if event.keycode == KEY_ESCAPE and match_ref != null and match_ref.is_active():
+		pause_toggle_requested.emit()
+		get_viewport().set_input_as_handled()
+
+
+## Estado de todos los NPC en la pausa: nombre, vida, salud y objetivo.
+func update_pause_list() -> void:
+	for c in _pause_box.get_children():
+		c.queue_free()
+	if match_ref == null or match_ref.survivors == null:
+		return
+	for s in match_ref.survivors.all():
+		var sd := s as SurvivorData
+		var line := "%s %-18s %s %s" % [
+			"▶" if sd.is_player else " ",
+			sd.name,
+			("VIVO" if sd.is_alive() else "ELIMINADO"),
+			("· %d%% salud · %s" % [int(sd.needs.health), sd.goal]) if sd.is_alive() else "",
+		]
+		var color := Color(0.85, 0.85, 0.75) if sd.is_alive() else Color(0.55, 0.5, 0.45)
+		if sd.is_player:
+			color = Color(0.95, 0.85, 0.55)
+		_pause_box.add_child(_label(line, 12, color))
+
+
 func hide_all_overlays() -> void:
-	for panel in [_menu, _inventory_panel, _craft_panel, _results_panel]:
+	for panel in [_menu, _inventory_panel, _craft_panel, _results_panel, _pause_panel]:
 		if panel != null:
 			panel.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -325,6 +403,7 @@ func _process(_delta: float) -> void:
 	_timer_label.text = match_ref.timer_text()
 	_state_label.text = match_ref.state_name()
 	_alive_label.text = "SUPERVIVIENTES: %d / %d" % [match_ref.alive_count(), match_ref.total_survivors()]
+	_score_label.text = "PUNTOS: %d" % int(match_ref.scoring.total_for(pd.id))
 	var sector := match_ref.sector_manager.current_sector if match_ref.sector_manager != null else ""
 	var zone: Dictionary = match_ref.layout.get("zones", {}).get(sector, {})
 	_sector_label.text = String(zone.get("name", sector.to_upper()))
@@ -435,7 +514,7 @@ func update_crafting() -> void:
 		_craft_box.add_child(_label("%d. %s ← %s%s" % [i + 1, String(recipe.name), ", ".join(inputs), "" if bool(check.ok) else "  (faltan)"], 13, color))
 
 
-func show_results(results: Array) -> void:
+func show_results(results: Array, player_id: String = "") -> void:
 	hide_all_overlays()
 	_results_panel.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -445,6 +524,20 @@ func show_results(results: Array) -> void:
 		_state_label.text = "PARTIDA TERMINADA"
 		_danger_label.text = ""
 		_prompt_label.text = ""
+	# Título de victoria/derrota según el puesto del jugador.
+	if _results_title != null and not results.is_empty():
+		var winner_id := String(results[0].id)
+		var player_row: Dictionary = {}
+		for row in results:
+			if String(row.id) == player_id:
+				player_row = row
+				break
+		if winner_id == player_id:
+			_results_title.text = "VICTORIA"
+		elif not player_row.is_empty() and bool(player_row.alive):
+			_results_title.text = "SUPERVIVISTE"
+		else:
+			_results_title.text = "DERROTA"
 	for c in _results_box.get_children():
 		c.queue_free()
 	if results.is_empty():

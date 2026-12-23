@@ -56,12 +56,12 @@ static func _to_wav(samples: PackedFloat32Array, loop: bool = false) -> AudioStr
 	return wav
 
 
-static func gunshot(kind: String = "kar98k") -> AudioStreamWAV:
+static func gunshot(kind: String = "kar98k", indoor: bool = false) -> AudioStreamWAV:
 	var c: Array = SHOT_CONFIG.get(kind, SHOT_CONFIG["kar98k"])
-	return _cached("shot_" + kind, func(): return _synth_shot(float(c[0]), float(c[1]), float(c[2]), float(c[3])))
+	return _cached("shot_%s_%s" % [kind, indoor], func(): return _synth_shot(float(c[0]), float(c[1]), float(c[2]), float(c[3]), indoor))
 
 
-static func _synth_shot(duration: float, decay: float, thump_hz: float, noise_mix: float) -> AudioStreamWAV:
+static func _synth_shot(duration: float, decay: float, thump_hz: float, noise_mix: float, indoor: bool = false) -> AudioStreamWAV:
 	var n := int(RATE * duration)
 	var out := PackedFloat32Array()
 	out.resize(n)
@@ -73,10 +73,16 @@ static func _synth_shot(duration: float, decay: float, thump_hz: float, noise_mi
 		var env := exp(-t * decay)
 		var noise := rng.randf_range(-1.0, 1.0)
 		low = lerpf(low, noise, 0.14)
+		# Capas: transitorio, cuerpo, mecánica y cola.
 		var crack := noise * exp(-t * 55.0)
+		var body := low * 1.6 * exp(-t * decay * 0.7)
 		var thump := sin(t * TAU * thump_hz) * exp(-t * 15.0) * 0.8
+		var mech := sin(t * TAU * 1700.0) * exp(-maxf(t - 0.045, 0.0) * 90.0) * (0.18 if t > 0.045 else 0.0)
 		var tail := low * 0.55 * exp(-t * decay * 0.45)
-		var s := (noise * noise_mix + (1.0 - noise_mix) * low * 1.6 + crack * 0.55 + thump) * env + tail
+		if indoor:
+			# Interior: cola más corta y reflexión temprana más marcada.
+			tail = tail * 0.65 + low * 0.25 * exp(-maxf(t - 0.06, 0.0) * 22.0) * (1.0 if t > 0.06 else 0.0)
+		var s := (noise * noise_mix + body + crack * 0.55 + thump + mech) * env + tail
 		out[i] = s * 0.85
 	return _to_wav(out)
 
@@ -218,3 +224,115 @@ static func _synth_ambient() -> AudioStreamWAV:
 		var k := float(i) / fade
 		out[n - fade + i] = out[n - fade + i] * (1.0 - k) + out[i] * k
 	return _to_wav(out, true)
+
+
+# ---------------------------------------------------------------------------
+# Etapa 17: audio de supervivencia (pasos por material y capas ambientales)
+# ---------------------------------------------------------------------------
+
+## [duración, decaimiento, Hz del golpe, filtro paso bajo, mezcla de ruido, timbre metálico]
+const STEP_CONFIG: Dictionary = {
+	"concrete": [0.14, 42.0, 118.0, 0.16, 0.28, 0.0],
+	"dirt": [0.16, 34.0, 92.0, 0.20, 0.38, 0.0],
+	"grass": [0.18, 28.0, 80.0, 0.30, 0.50, 0.0],
+	"metal": [0.20, 30.0, 185.0, 0.06, 0.22, 1.0],
+	"wood": [0.15, 38.0, 138.0, 0.10, 0.30, 0.35],
+	"water": [0.22, 22.0, 70.0, 0.35, 0.70, 0.0],
+}
+
+
+## Paso según el material del suelo (hormigón, tierra, hierba, metal, madera, agua).
+static func footstep_material(kind: String = "dirt") -> AudioStreamWAV:
+	return _cached("step_" + kind, func(): return _synth_step_material(kind))
+
+
+static func _synth_step_material(kind: String) -> AudioStreamWAV:
+	var c: Array = STEP_CONFIG.get(kind, STEP_CONFIG["dirt"])
+	var duration := float(c[0])
+	var decay := float(c[1])
+	var thump_hz := float(c[2])
+	var filter := float(c[3])
+	var noise_mix := float(c[4])
+	var ring := float(c[5])
+	var n := int(RATE * duration)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 991 + kind.hash()
+	var low := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var env := exp(-t * decay)
+		var noise := rng.randf_range(-1.0, 1.0)
+		low = lerpf(low, noise, filter)
+		var thump := sin(t * TAU * thump_hz) * exp(-t * decay * 1.2) * 0.8
+		var s := (low * (1.0 - noise_mix) * 1.5 + noise * noise_mix + thump) * env
+		if ring > 0.0:
+			s += (sin(t * TAU * 3200.0) * exp(-t * 18.0) * 0.25 + sin(t * TAU * 2100.0) * exp(-t * 12.0) * 0.15) * ring
+		if kind == "water":
+			s += noise * exp(-t * 12.0) * 0.25
+		out[i] = s * 0.55
+	return _to_wav(out)
+
+
+## Capas ambientales en bucle: viento, lluvia, bosque, ciudad, interior.
+## "thunder" es un golpe único de trueno.
+static func ambient_layer(kind: String = "wind") -> AudioStreamWAV:
+	return _cached("amb_" + kind, func(): return _synth_ambient_kind(kind))
+
+
+static func _synth_ambient_kind(kind: String) -> AudioStreamWAV:
+	if kind == "wind":
+		return ambient()
+	var is_thunder := kind == "thunder"
+	var seconds := 5.0 if is_thunder else 4.0
+	var n := int(RATE * seconds)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31337 + kind.hash()
+	var low := 0.0
+	var low2 := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var noise := rng.randf_range(-1.0, 1.0)
+		var s := 0.0
+		match kind:
+			"rain":
+				low = lerpf(low, noise, 0.55)
+				s = (low * 0.55 + noise * 0.12) * (0.85 + 0.15 * sin(t * TAU * 0.7))
+				if rng.randf() < 0.004:
+					s += noise * 0.6
+			"forest":
+				low = lerpf(low, noise, 0.03)
+				s = low * 1.6
+				# Trinos de pájaro: picos senoidales cortos en instantes fijos.
+				var chirp_phase := fposmod(t + 0.7, 1.3)
+				if chirp_phase < 0.06:
+					s += sin(t * TAU * (3200.0 + 400.0 * sin(t * 30.0))) * (1.0 - chirp_phase / 0.06) * 0.22
+			"urban":
+				low = lerpf(low, noise, 0.02)
+				low2 = lerpf(low2, low, 0.05)
+				s = sin(t * TAU * 50.0) * 0.06 + sin(t * TAU * 120.0) * 0.03 + low2 * 1.2
+				if fposmod(t, 2.7) < 0.05:
+					s += sin(t * TAU * 900.0) * 0.05
+			"interior":
+				low = lerpf(low, noise, 0.01)
+				s = low * 0.8 + sin(t * TAU * 42.0) * 0.03
+				if fposmod(t, 3.1) < 0.06:
+					s += sin(t * TAU * 320.0) * exp(-fposmod(t, 3.1) * 30.0) * 0.18
+			"thunder":
+				var rumble := sin(t * TAU * 38.0 + sin(t * 3.0) * 2.0) * 0.25
+				low = lerpf(low, noise, 0.04)
+				var env := sin(clampf(t / seconds, 0.0, 1.0) * PI)
+				s = (rumble + low * 1.4) * env
+			_:
+				s = low
+		out[i] = clampf(s * 0.38, -1.0, 1.0)
+	if not is_thunder:
+		# Crossfade del final con el inicio para un bucle sin chasquido.
+		var fade := int(RATE * 0.35)
+		for i in fade:
+			var k := float(i) / fade
+			out[n - fade + i] = out[n - fade + i] * (1.0 - k) + out[i] * k
+	return _to_wav(out, not is_thunder)

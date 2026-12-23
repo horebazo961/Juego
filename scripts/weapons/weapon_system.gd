@@ -136,6 +136,10 @@ var reload_event_log: Array = []
 var stats := WeaponStats.new()
 
 
+## Perfil acústico del lugar (interior/exterior): lo ajusta el modo supervivencia.
+var indoor := false
+
+
 func setup(cam: Camera3D, body: CharacterBody3D) -> void:
 	_camera = cam
 	_player = body
@@ -466,7 +470,7 @@ func _start_visual_fire(cfg: Dictionary) -> void:
 		d.flash.rotation.z = randf() * TAU
 		d.flash.scale = Vector3.ONE * randf_range(0.8, 1.35)
 	var pitch := randf_range(0.94, 1.06)
-	_play_sound(SFX.gunshot(String(cfg.sfx)), -1.0, pitch)
+	_play_sound(SFX.gunshot(String(cfg.sfx), indoor), -1.0, pitch)
 	if String(cfg.cycle_sfx) != "":
 		_cycle_time = float(cfg.cycle_delay) + 0.25
 		var sfx_name := String(cfg.cycle_sfx)

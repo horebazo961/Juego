@@ -11,9 +11,13 @@ extends RefCounted
 ##   data (SurvivorData), known_mutants (Array), known_survivors (Dictionary
 ##   id -> {pos, agent}), known_loot (Array), ctx (contexto de partida).
 
+## Contador real de evaluaciones de IA (métrica de rendimiento y auditoría).
+static var evaluations := 0
+
 
 ## Devuelve {kind, reason, score, target_pos, target_id, intent}.
 func evaluate(npc, _ctx) -> Dictionary:
+	evaluations += 1
 	var options: Array = []
 	var data: SurvivorData = npc.data
 	if data == null or not data.is_alive():
@@ -29,10 +33,28 @@ func evaluate(npc, _ctx) -> Dictionary:
 		var d := data.agent.global_position.distance_to(threat.global_position) if data.agent != null else 20.0
 		var flee := 0.55 + needs.fear / 200.0 + (1.0 - health_ratio) * 0.35 + float(pers.caution) * 0.25 + (0.2 if not armed else 0.0)
 		var fight := float(pers.aggression) * 0.55 + (0.35 if armed else -0.2) + health_ratio * 0.3 - (0.25 if d > 15.0 else 0.0)
+		var hide := float(pers.caution) * 0.55 + (1.0 - health_ratio) * 0.35 + needs.fear / 250.0
 		if flee >= fight:
 			options.append(_opt("flee", "miedo al mutante a %.0f m" % d, flee, threat.global_position, "", "huir"))
 		else:
 			options.append(_opt("defend", "arma en mano contra mutante a %.0f m" % d, fight, threat.global_position, "", "combatir"))
+		if hide > maxf(flee, fight) * 0.9:
+			options.append(_opt("hide", "busca cobertura ante el mutante", hide, threat.global_position, "", "esconderse"))
+
+	# --- Reacción a sonidos percibidos (percepción acústica) ---
+	if not npc.heard_events.is_empty():
+		var ev: Dictionary = npc.heard_events[-1]
+		var dist: float = npc.data.agent.global_position.distance_to(ev.pos) if npc.data.agent != null else 30.0
+		var curiosity := float(pers.get("curiosity", 0.5))
+		var investigate := curiosity * 0.55 + float(pers.aggression) * 0.20 + (0.10 if armed else 0.0) \
+			+ (1.0 - clampf(dist / 60.0, 0.0, 1.0)) * 0.15
+		var hide_noise := float(pers.caution) * 0.55 + needs.fear / 200.0 + (1.0 - health_ratio) * 0.20
+		var flee_noise := (1.0 - health_ratio) * 0.45 + float(pers.caution) * 0.25 + needs.fear / 150.0
+		var exploit := float(pers.greed) * 0.45 + (0.15 if not armed else 0.0) + (0.10 if not npc.known_loot.is_empty() else 0.0)
+		options.append(_opt("investigate_sound", "ruido de %s a %.0f m" % [String(ev.type), dist], investigate, ev.pos, "", "investigar"))
+		options.append(_opt("hide", "ruido peligroso: esconderse", hide_noise, ev.pos, "", "esconderse"))
+		options.append(_opt("flee_noise", "ruido: alejarse", flee_noise, ev.pos, "", "huir"))
+		options.append(_opt("exploit_noise", "aprovechar el ruido para saquear", exploit, ev.pos, "", "saquear"))
 
 	# --- Necesidades fisiológicas ---
 	var water := _has_category(data.inventory, SurvivalItemDB.Category.WATER)
@@ -70,6 +92,10 @@ func evaluate(npc, _ctx) -> Dictionary:
 			options.append(_opt("approach_survivor", "codicia: recursos de %s" % other.name, 0.35 + float(pers.greed) * 0.25, Vector3.ZERO, other.id, "robar"))
 		elif float(pers.cooperation) > 0.55 and other.needs.health < 60.0:
 			options.append(_opt("approach_survivor", "%s está herido: ayudar" % other.name, 0.3, Vector3.ZERO, other.id, "ayudar"))
+		if data.ally_id == "" and float(rec.trust) > 0.6 and float(pers.cooperation) > 0.55:
+			options.append(_opt("approach_survivor", "alianza con %s" % other.name, 0.32, Vector3.ZERO, other.id, "aliarse"))
+		elif data.ally_id == other.id and float(rec.trust) < 0.25:
+			options.append(_opt("approach_survivor", "romper con %s" % other.name, 0.3, Vector3.ZERO, other.id, "romper"))
 
 	# --- Exploración / saqueo como base ---
 	var loot_pos := _nearest_loot_pos(npc)
