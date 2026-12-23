@@ -379,7 +379,29 @@ MUTANTS = {
 }
 
 
-def tint_body(mesh, hue, sat, val):
+## Rugosidad y metalicidad por variante: da variedad PBR real (tela mate, cuero
+## gastado, metal del equipo) en lugar de un único material para todos.
+PBR_BY_VARIANT = {
+    "player": (0.88, 0.05), "urban": (0.85, 0.08), "explorer": (0.82, 0.10),
+    "medic": (0.80, 0.05), "mechanic": (0.78, 0.12), "hunter": (0.85, 0.05),
+    "trader": (0.83, 0.06), "rural": (0.90, 0.03), "soldier": (0.75, 0.15),
+    "security": (0.80, 0.08), "scout": (0.82, 0.07), "facility": (0.70, 0.20),
+    "deteriorated": (0.80, 0.10), "agile": (0.70, 0.25), "heavy": (0.65, 0.35),
+}
+## Modulación de color por desgaste: (factor de valor, tinte de suciedad).
+WEAR_BY_VARIANT = {
+    "player": (0.96, (1.00, 0.98, 0.95)), "urban": (0.92, (0.95, 0.94, 0.90)),
+    "explorer": (0.90, (0.94, 0.92, 0.86)), "medic": (0.97, (1.00, 0.99, 0.97)),
+    "mechanic": (0.84, (0.88, 0.84, 0.74)), "hunter": (0.90, (0.92, 0.90, 0.84)),
+    "trader": (0.93, (0.97, 0.95, 0.90)), "rural": (0.95, (0.99, 0.97, 0.92)),
+    "soldier": (0.86, (0.90, 0.88, 0.82)), "security": (0.90, (0.95, 0.94, 0.90)),
+    "scout": (0.88, (0.92, 0.90, 0.84)), "facility": (0.82, (0.86, 0.84, 0.80)),
+    "deteriorated": (0.72, (0.78, 0.66, 0.58)), "agile": (0.68, (0.72, 0.58, 0.52)),
+    "heavy": (0.62, (0.64, 0.50, 0.44)),
+}
+
+
+def tint_body(mesh, hue, sat, val, variant_id=""):
     mat = mesh.data.materials[0]
     new_mat = mat.copy()
     new_mat.name = "MAT_cuerpo_%d" % int(abs(hue * 1000 + sat * 100 + val * 10))
@@ -393,6 +415,18 @@ def tint_body(mesh, hue, sat, val):
     hsv.inputs["Value"].default_value = val
     links.new(tex.outputs["Color"], hsv.inputs["Color"])
     links.new(hsv.outputs["Color"], bsdf.inputs["Base Color"])
+    # Variedad PBR y desgaste por personaje (verificado: no altera huesos ni clips).
+    var_r, var_m = PBR_BY_VARIANT.get(variant_id, (0.85, 0.0))
+    bsdf.inputs["Roughness"].default_value = var_r
+    bsdf.inputs["Metallic"].default_value = var_m
+    wear_val, wear_tint = WEAR_BY_VARIANT.get(variant_id, (1.0, (1.0, 1.0, 1.0)))
+    if variant_id != "":
+        worn = nodes.new("ShaderNodeMixRGB")
+        worn.blend_type = "MULTIPLY"
+        worn.inputs["Fac"].default_value = 1.0 - wear_val
+        worn.inputs["Color2"].default_value = (wear_tint[0], wear_tint[1], wear_tint[2], 1.0)
+        links.new(hsv.outputs["Color"], worn.inputs["Color1"])
+        links.new(worn.outputs["Color"], bsdf.inputs["Base Color"])
     mesh.data.materials[0] = new_mat
 
 
@@ -441,7 +475,7 @@ def build_human(key, cfg):
                 v.co.z = pivot.z + (v.co.z - pivot.z) * factor
         edit_mesh(mesh, fn)
     hue, sat, val = cfg["tint"]
-    tint_body(mesh, hue, sat, val)
+    tint_body(mesh, hue, sat, val, variant_id=key)
     accessories = []
     for g in cfg["gear"]:
         accessories += gear(g, mesh, arm)
@@ -461,7 +495,7 @@ def build_mutant(key, cfg):
     mutate(mesh, arm, hunch=cfg["hunch"], arms=cfg["arms"], torso=cfg["torso"],
            head=cfg["head"], legs=cfg["legs"])
     hue, sat, val = cfg["tint"]
-    tint_body(mesh, hue, sat, val)
+    tint_body(mesh, hue, sat, val, variant_id=key)
     accessories = []
     for g in cfg["gear"]:
         accessories += gear(g, mesh, arm)
