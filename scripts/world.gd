@@ -14,6 +14,8 @@ var hud
 var remaining=0
 var mission=0
 var complete=false
+var is_paused=false
+var campaign_done=false
 
 func _ready():
     randomize()
@@ -57,6 +59,8 @@ func _level():
 
 func _hud():
     hud=GameHUD.new()
+    # El HUD sigue funcionando aunque el árbol esté en pausa.
+    hud.process_mode=Node.PROCESS_MODE_ALWAYS
     add_child(hud)
     hud.bind_player(player)
 
@@ -84,15 +88,33 @@ func _enemy_killed():
     hud.set_objective("ENEMIGOS RESTANTES: %d"%remaining)
     if remaining<=0:
         complete=true
-        hud.show_banner("SECTOR ASEGURADO — PULSA N PARA CONTINUAR")
+        if mission>=MISSIONS.size()-1:
+            campaign_done=true
+            hud.show_banner("CAMPAÑA COMPLETADA — PULSA F5 PARA VOLVER A JUGAR")
+        else:
+            hud.show_banner("SECTOR ASEGURADO — PULSA N PARA CONTINUAR")
 
 func _dead():
     hud.show_banner("HAS CAÍDO — PULSA F5 PARA REINICIAR", Color(0.9,0.25,0.2), 999.0)
     Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 
+func _toggle_pause():
+    is_paused=not is_paused
+    get_tree().paused=is_paused
+    if is_paused:
+        Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+        hud.show_banner("PAUSA — ESC PARA SEGUIR", Color(0.95,0.92,0.82), 999.0)
+    else:
+        Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+        hud.clear_banner()
+
 func _unhandled_input(e):
-    if e is InputEventKey and e.pressed and e.keycode==KEY_N and complete:
-        if mission<MISSIONS.size()-1:
-            _start_mission(mission+1)
-        else:
-            get_tree().reload_current_scene()
+    if not (e is InputEventKey and e.pressed and not e.echo):
+        return
+    if e.keycode==KEY_F5:
+        get_tree().paused=false
+        get_tree().reload_current_scene()
+    elif e.keycode==KEY_ESCAPE:
+        _toggle_pause()
+    elif e.keycode==KEY_N and complete and not campaign_done:
+        _start_mission(mission+1)

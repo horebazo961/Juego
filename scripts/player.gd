@@ -43,9 +43,24 @@ var _cam_base_z := 0.12
 @export var air_accel := 4.0
 @export var walk_speed := 5.0
 @export var sprint_speed := 7.5
+## Salto con coyote time (se puede saltar justo tras dejar el borde) y buffer.
+@export var jump_velocity := 5.4
+@export var coyote_time := 0.12
+@export var jump_buffer_time := 0.12
+## Agacharse: altura de cápsula y de cámara reducidas.
+@export var crouch_speed := 2.4
+var crouching := false
+var _coyote := 0.0
+var _jump_buffer := 0.0
+var _col: CollisionShape3D
+var _cap: CapsuleShape3D
+const STAND_HEIGHT := 1.8
+const CROUCH_HEIGHT := 1.1
+const STAND_EYE := 1.62
+const CROUCH_EYE := 1.02
 
 func _ready():
-	for pair in [["move_forward",KEY_W],["move_back",KEY_S],["move_left",KEY_A],["move_right",KEY_D],["sprint",KEY_SHIFT],["reload",KEY_R]]:
+	for pair in [["move_forward",KEY_W],["move_back",KEY_S],["move_left",KEY_A],["move_right",KEY_D],["sprint",KEY_SHIFT],["reload",KEY_R],["jump",KEY_SPACE],["crouch",KEY_CTRL]]:
 		if not InputMap.has_action(pair[0]):
 			InputMap.add_action(pair[0])
 			var ev=InputEventKey.new()
@@ -56,13 +71,13 @@ func _ready():
 		var mb=InputEventMouseButton.new()
 		mb.button_index=MOUSE_BUTTON_LEFT
 		InputMap.action_add_event("fire",mb)
-	var col=CollisionShape3D.new()
-	var cap=CapsuleShape3D.new()
-	cap.radius=0.36
-	cap.height=1.8
-	col.shape=cap
-	col.position.y=0.9
-	add_child(col)
+	_col=CollisionShape3D.new()
+	_cap=CapsuleShape3D.new()
+	_cap.radius=0.36
+	_cap.height=STAND_HEIGHT
+	_col.shape=_cap
+	_col.position.y=0.9
+	add_child(_col)
 	# Jerarquía de cámara 360°: cam_pivot (yaw ilimitado) -> head (pitch acotado) -> cámara.
 	cam_pivot=Node3D.new()
 	cam_pivot.name="CamPivot"
@@ -111,9 +126,7 @@ func _unhandled_input(e):
 	elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_RIGHT:
 		if weapon_system: weapon_system.set_ads(e.pressed)
 	elif e is InputEventKey and e.pressed and not e.echo:
-		if e.keycode==KEY_ESCAPE:
-			Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
-		elif weapon_system and e.keycode>=KEY_1 and e.keycode<=KEY_5:
+		if weapon_system and e.keycode>=KEY_1 and e.keycode<=KEY_5:
 			weapon_system.select_weapon(e.keycode-KEY_1)
 		elif weapon_system and e.keycode==KEY_G:
 			weapon_system.quick_throw()
@@ -146,12 +159,35 @@ func _physics_process(delta):
 	# --- Movimiento con aceleración interpolada y colisión deslizante ---
 	if not is_on_floor(): velocity.y-=18*delta
 	else: velocity.y=-0.15
+
+	# Coyote time y buffer de salto.
+	_coyote = coyote_time if is_on_floor() else maxf(0.0, _coyote - delta)
+	_jump_buffer = jump_buffer_time if Input.is_action_just_pressed("jump") else maxf(0.0, _jump_buffer - delta)
+	if _jump_buffer > 0.0 and _coyote > 0.0:
+		velocity.y = jump_velocity
+		_jump_buffer = 0.0
+		_coyote = 0.0
+
+	# Agacharse: cápsula y cámara bajan; no se puede levantar bajo un techo.
+	crouching = Input.is_action_pressed("crouch")
+	if not crouching and _cap.height < STAND_HEIGHT - 0.01:
+		# Comprueba si hay espacio para levantarse.
+		var space := get_world_3d().direct_space_state
+		var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.6, 0), global_position + Vector3(0, STAND_HEIGHT + 0.2, 0))
+		q.exclude = [get_rid()]
+		if not space.intersect_ray(q).is_empty():
+			crouching = true
+	var target_h := CROUCH_HEIGHT if crouching else STAND_HEIGHT
+	_cap.height = lerpf(_cap.height, target_h, clampf(delta * 10.0, 0.0, 1.0))
+	_col.position.y = _cap.height * 0.5
+	head.position.y = lerpf(head.position.y, CROUCH_EYE if crouching else STAND_EYE, clampf(delta * 10.0, 0.0, 1.0))
+
 	var v=Input.get_vector("move_left","move_right","move_forward","move_back")
 	# El movimiento sigue el yaw de la cámara (360°), no la rotación del cuerpo.
 	var yaw_basis:=Basis(Vector3.UP,cam_pivot.rotation.y)
 	var dir=(yaw_basis*Vector3(v.x,0,v.y)).normalized()
-	var sprinting=Input.is_action_pressed("sprint")
-	var speed:=sprint_speed if sprinting else walk_speed
+	var sprinting=Input.is_action_pressed("sprint") and not crouching
+	var speed:=crouch_speed if crouching else (sprint_speed if sprinting else walk_speed)
 	var target: Vector3=dir*speed
 	var accel:=ground_accel if is_on_floor() else air_accel
 	var k:=clampf(accel*delta,0.0,1.0)

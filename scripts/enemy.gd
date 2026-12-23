@@ -309,6 +309,11 @@ func take_damage(amount: int) -> void:
 		state = State.DEAD
 		velocity = Vector3.ZERO
 		set_physics_process(false)
+		if _shot_audio:
+			_shot_audio.stream=SFX.mech("kill")
+			_shot_audio.pitch_scale=0.8
+			_shot_audio.volume_db=-2.0
+			_shot_audio.play()
 		if adapter:
 			adapter.play_death()
 		else:
