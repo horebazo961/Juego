@@ -29,6 +29,7 @@ class StubCtx:
 	var nav = SurvivalNav.new()
 	var scoring = ScoringSystem.new()
 	var survivors = null
+	var acoustics = null
 
 
 func _initialize() -> void:
