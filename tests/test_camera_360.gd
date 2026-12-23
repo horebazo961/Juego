@@ -45,6 +45,7 @@ func _run() -> void:
 	_test_respuesta()
 	_test_ads()
 	await _test_movimiento_sigue_yaw()
+	await _test_hud_integracion()
 	_test_rendimiento()
 
 	print("RESULTADO CAMARA: %d pasadas, %d fallidas" % [_passed, _failed])
@@ -143,3 +144,29 @@ func _test_rendimiento() -> void:
 	print("[INFO] 10000 apply_look: %d us (%.2f us/evento)" % [us, float(us) / 10000.0])
 	# Presupuesto: 50 us/evento. A 125 Hz de ratón eso es < 1% de un frame a 60 FPS.
 	_check(us < 500000, "Rendimiento: menos de 50 us por evento de ratón")
+
+
+## Cuenta los Controls del HUD que consumirían el ratón (mouse_filter STOP o PASS).
+func _count_mouse_consumers(node: Node) -> int:
+	var bad := 0
+	for child in node.get_children():
+		if child is Control and (child as Control).mouse_filter != Control.MOUSE_FILTER_IGNORE:
+			bad += 1
+		bad += _count_mouse_consumers(child)
+	return bad
+
+
+func _test_hud_integracion() -> void:
+	var hud := GameHUD.new()
+	get_root().add_child(hud)
+	await process_frame
+	_check(_count_mouse_consumers(hud) == 0, "HUD: ningún Control consume el ratón (la mirada llega al jugador)")
+	# Pausa y reanudación desde el HUD (PROCESS_MODE_ALWAYS).
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	hud._unhandled_input(esc)
+	_check(get_root().get_tree().paused, "Integración: ESC pausa el juego")
+	hud._unhandled_input(esc)
+	_check(not get_root().get_tree().paused, "Integración: ESC reanuda el juego")
+	hud.queue_free()

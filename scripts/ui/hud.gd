@@ -47,6 +47,16 @@ func _ready() -> void:
 	_font = SystemFont.new()
 	_font.font_names = PackedStringArray(["Segoe UI", "Arial", "DejaVu Sans"])
 	_build()
+	# El HUD nunca debe consumir entrada: si algún Control queda con mouse_filter STOP,
+	# con el ratón capturado (centrado en pantalla) se tragaría los eventos de mirada.
+	_ignore_mouse_recursive(self)
+
+
+func _ignore_mouse_recursive(node: Node) -> void:
+	for child in node.get_children():
+		if child is Control:
+			(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_ignore_mouse_recursive(child)
 
 
 func _make_label(text: String, size: int, color: Color = Color(0.95, 0.92, 0.82)) -> Label:
@@ -271,6 +281,21 @@ func clear_banner() -> void:
 	_banner_hold = false
 	_banner_time = 0.0
 	_banner_label.modulate.a = 0.0
+
+
+## Pausa desde el HUD: al estar en PROCESS_MODE_ALWAYS sigue recibiendo ESC
+## aunque el resto del árbol esté pausado (si no, no se podría reanudar).
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_ESCAPE:
+		var pausing := not get_tree().paused
+		get_tree().paused = pausing
+		if pausing:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			show_banner("PAUSA — ESC PARA SEGUIR", Color(0.95, 0.92, 0.82), 999.0)
+		else:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			clear_banner()
+		get_viewport().set_input_as_handled()
 
 
 func _process(delta: float) -> void:
