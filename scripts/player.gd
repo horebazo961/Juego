@@ -2,9 +2,16 @@ extends CharacterBody3D
 signal health_changed(value)
 signal ammo_changed(current, reserve)
 signal died
+signal damaged(amount)
+signal hit_confirmed(killed)
+signal weapon_changed(display_name)
+signal notice(text)
 var health := 100
+var max_health := 100
 var ammo := 30
 var reserve_ammo := 150
+## Cámara 360°: cam_pivot gira en yaw SIN límite; head solo inclina (pitch acotado).
+var cam_pivot: Node3D
 var head: Node3D
 var camera: Camera3D
 var ray: RayCast3D
@@ -13,6 +20,29 @@ var muzzle: OmniLight3D
 var cooldown := 0.0
 var reloading := false
 var bob := 0.0
+## Sistema de armas 3D de la Etapa 09 (vive como hijo de la cámara).
+var weapon_system: WeaponSystem
+var weapon_name := ""
+var _sfx: AudioStreamPlayer
+var _step_accum := 0.0
+## Rotación objetivo del ratón; la cámara real la interpola cada frame (suavizado).
+var _look_yaw := 0.0
+var _look_pitch := 0.0
+## Rayo que evita que la cámara atraviese muros (se pega a la pared si hay una detrás).
+var _cam_ray: RayCast3D
+var _cam_base_z := 0.12
+## Cámara 360°: el yaw gira sin límite sobre el jugador; el pitch (cabeza) está acotado.
+@export var yaw_speed_multiplier := 1.0
+@export var pitch_min_deg := -85.0
+@export var pitch_max_deg := 85.0
+## Sensibilidad de ratón y suavizado de la cámara (interpolación).
+@export var mouse_sensitivity := 0.0021
+@export var look_smoothing := 18.0
+## Aceleración del movimiento (interpolación de velocidad).
+@export var ground_accel := 14.0
+@export var air_accel := 4.0
+@export var walk_speed := 5.0
+@export var sprint_speed := 7.5
 
 func _ready():
 	for pair in [["move_forward",KEY_W],["move_back",KEY_S],["move_left",KEY_A],["move_right",KEY_D],["sprint",KEY_SHIFT],["reload",KEY_R]]:
@@ -33,116 +63,140 @@ func _ready():
 	col.shape=cap
 	col.position.y=0.9
 	add_child(col)
+	# Jerarquía de cámara 360°: cam_pivot (yaw ilimitado) -> head (pitch acotado) -> cámara.
+	cam_pivot=Node3D.new()
+	cam_pivot.name="CamPivot"
+	add_child(cam_pivot)
 	head=Node3D.new()
+	head.name="Head"
 	head.position.y=1.62
-	add_child(head)
+	cam_pivot.add_child(head)
 	camera=Camera3D.new()
 	camera.current=true
 	camera.fov=78
+	camera.position.z=_cam_base_z
 	head.add_child(camera)
+	# Rayo hacia atrás: si hay un muro detrás de la cabeza, la cámara se adelanta.
+	_cam_ray=RayCast3D.new()
+	_cam_ray.target_position=Vector3(0,0,_cam_base_z+0.1)
+	_cam_ray.collision_mask=1
+	_cam_ray.enabled=true
+	_cam_ray.exclude_parent=true
+	head.add_child(_cam_ray)
 	ray=RayCast3D.new()
 	ray.target_position=Vector3(0,0,-100)
 	camera.add_child(ray)
-	weapon=Node3D.new()
-	weapon.position=Vector3(0.28,-0.25,-0.52)
-	camera.add_child(weapon)
-	_build_weapon()
+	# Etapa 09: armamento 3D real en lugar de la pistola procedural de cajas.
+	weapon_system=WeaponSystem.new()
+	weapon_system.name="WeaponSystem"
+	camera.add_child(weapon_system)
+	weapon_system.setup(camera,self)
+	weapon_system.ammo_changed.connect(func(a,r): ammo_changed.emit(a,r))
+	weapon_system.weapon_changed.connect(func(n): weapon_name=n; weapon_changed.emit(n))
+	weapon_system.hit_confirmed.connect(func(k): hit_confirmed.emit(k))
+	weapon_system.reload_started.connect(func(_d): reloading=true)
+	weapon_system.reload_finished.connect(func(): reloading=false)
+	_sfx=AudioStreamPlayer.new()
+	_sfx.bus="Master"
+	add_child(_sfx)
+	_look_yaw=cam_pivot.rotation.y
+	_look_pitch=head.rotation.x
 	health_changed.emit(health)
 	ammo_changed.emit(ammo,reserve_ammo)
 	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 
-func _build_weapon():
-	var steel=StandardMaterial3D.new()
-	steel.albedo_color=Color(0.13,0.15,0.14)
-	steel.metallic=0.55
-	var wood=StandardMaterial3D.new()
-	wood.albedo_color=Color(0.25,0.15,0.07)
-	_box(weapon,Vector3.ZERO,Vector3(0.13,0.14,0.48),steel)
-	_box(weapon,Vector3(0,0,0.34),Vector3(0.11,0.11,0.36),wood)
-	_box(weapon,Vector3(0,0.09,-0.17),Vector3(0.04,0.03,0.38),steel)
-	var barrel=MeshInstance3D.new()
-	var cyl=CylinderMesh.new()
-	cyl.top_radius=0.022
-	cyl.bottom_radius=0.022
-	cyl.height=0.58
-	barrel.mesh=cyl
-	barrel.rotation.x=PI/2
-	barrel.position.z=-0.49
-	barrel.material_override=steel
-	weapon.add_child(barrel)
-	muzzle=OmniLight3D.new()
-	muzzle.light_color=Color(1,0.65,0.2)
-	muzzle.omni_range=4
-	muzzle.light_energy=0
-	muzzle.position.z=-0.8
-	weapon.add_child(muzzle)
-
-func _box(parent,pos,size,mat):
-	var m=MeshInstance3D.new()
-	var b=BoxMesh.new()
-	b.size=size
-	m.mesh=b
-	m.position=pos
-	m.material_override=mat
-	parent.add_child(m)
-
 func _unhandled_input(e):
 	if e is InputEventMouseButton and e.pressed and Input.mouse_mode==Input.MOUSE_MODE_VISIBLE:
 		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
-	elif e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
-		Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_RIGHT:
+		if weapon_system: weapon_system.set_ads(e.pressed)
+	elif e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode==KEY_ESCAPE:
+			Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+		elif weapon_system and e.keycode>=KEY_1 and e.keycode<=KEY_5:
+			weapon_system.select_weapon(e.keycode-KEY_1)
+		elif weapon_system and e.keycode==KEY_G:
+			weapon_system.quick_throw()
 	elif e is InputEventMouseMotion and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and health>0:
-		rotate_y(-e.relative.x*0.0021)
-		head.rotate_x(-e.relative.y*0.0021)
-		head.rotation.x=clamp(head.rotation.x,deg_to_rad(-85),deg_to_rad(85))
+		# Yaw 360°: sin límite. Pitch: acotado. Solo se acumula el objetivo;
+		# la cámara real se interpola en _physics_process (suavizado).
+		_look_yaw -= e.relative.x*mouse_sensitivity*yaw_speed_multiplier
+		_look_pitch = clamp(_look_pitch - e.relative.y*mouse_sensitivity, deg_to_rad(pitch_min_deg), deg_to_rad(pitch_max_deg))
+		if weapon_system: weapon_system.add_look_input(e.relative)
 
 func _physics_process(delta):
 	if health<=0: return
 	cooldown=maxf(0,cooldown-delta)
-	muzzle.light_energy=move_toward(muzzle.light_energy,0,delta*30)
+
+	# --- Cámara: interpolación de yaw (ilimitado) y pitch (acotado) ---
+	var t:=1.0-exp(-look_smoothing*delta)
+	cam_pivot.rotation.y=lerp_angle(cam_pivot.rotation.y,_look_yaw,t)
+	head.rotation.x=lerp_angle(head.rotation.x,_look_pitch,t)
+
+	# --- Colisión de cámara con muros: si hay pared detrás, se adelanta ---
+	if _cam_ray:
+		_cam_ray.force_raycast_update()
+		if _cam_ray.is_colliding():
+			var hit:=_cam_ray.get_collision_point()
+			var back:=head.to_local(hit).z
+			camera.position.z=clampf(back-0.06,0.02,_cam_base_z)
+		else:
+			camera.position.z=_cam_base_z
+
+	# --- Movimiento con aceleración interpolada y colisión deslizante ---
 	if not is_on_floor(): velocity.y-=18*delta
 	else: velocity.y=-0.15
 	var v=Input.get_vector("move_left","move_right","move_forward","move_back")
-	var dir=(transform.basis*Vector3(v.x,0,v.y)).normalized()
-	var speed=7.5 if Input.is_action_pressed("sprint") else 5.0
-	if dir:
-		velocity.x=dir.x*speed
-		velocity.z=dir.z*speed
-		bob+=delta*9
-	else:
-		velocity.x=move_toward(velocity.x,0,35*delta)
-		velocity.z=move_toward(velocity.z,0,35*delta)
+	# El movimiento sigue el yaw de la cámara (360°), no la rotación del cuerpo.
+	var yaw_basis:=Basis(Vector3.UP,cam_pivot.rotation.y)
+	var dir=(yaw_basis*Vector3(v.x,0,v.y)).normalized()
+	var sprinting=Input.is_action_pressed("sprint")
+	var speed:=sprint_speed if sprinting else walk_speed
+	var target: Vector3=dir*speed
+	var accel:=ground_accel if is_on_floor() else air_accel
+	var k:=clampf(accel*delta,0.0,1.0)
+	velocity.x=lerpf(velocity.x,target.x,k)
+	velocity.z=lerpf(velocity.z,target.z,k)
+	if dir: bob+=delta*9
 	move_and_slide()
-	weapon.position.y=-0.25+sin(bob)*0.008
-	if Input.is_action_just_pressed("fire"): shoot()
-	if Input.is_action_just_pressed("reload"): reload_gun()
+
+	# Pasos: sonido cada ~2 m recorridos en el suelo.
+	var hspeed:=Vector2(velocity.x,velocity.z).length()
+	if is_on_floor() and hspeed>0.5:
+		_step_accum+=hspeed*delta
+		if _step_accum>2.0:
+			_step_accum=0.0
+			_sfx.stream=SFX.footstep()
+			_sfx.pitch_scale=randf_range(0.88,1.12)
+			_sfx.volume_db=-14.0
+			_sfx.play()
+	if weapon_system:
+		weapon_system.set_motion(hspeed,is_on_floor(),sprinting,delta)
+		# FOV: ADS del arma, algo más abierto al esprintar; siempre interpolado.
+		var target_fov: float = weapon_system.get_ads_fov() if weapon_system.is_ads() else (82.0 if sprinting and hspeed>1.0 else 78.0)
+		camera.fov=lerpf(camera.fov,target_fov,clampf(delta*8.0,0.0,1.0))
+		if Input.is_action_just_pressed("fire") or (Input.is_action_pressed("fire") and weapon_system.is_automatic()):
+			weapon_system.try_fire()
+		if Input.is_action_just_pressed("reload"):
+			weapon_system.start_reload()
 
 func shoot():
-	if cooldown>0 or reloading or ammo<=0:
-		if ammo<=0: reload_gun()
-		return
-	ammo-=1
-	cooldown=0.14
-	muzzle.light_energy=2.5
-	ammo_changed.emit(ammo,reserve_ammo)
-	ray.force_raycast_update()
-	if ray.is_colliding():
-		var target=ray.get_collider()
-		if target and target.has_method("take_damage"): target.take_damage(50)
+	if weapon_system: weapon_system.try_fire()
 
 func reload_gun():
-	if reloading or ammo>=30 or reserve_ammo<=0: return
-	reloading=true
-	await get_tree().create_timer(1.4).timeout
-	if not is_inside_tree(): return
-	var n=mini(30-ammo,reserve_ammo)
-	ammo+=n
-	reserve_ammo-=n
-	reloading=false
-	ammo_changed.emit(ammo,reserve_ammo)
+	if weapon_system: weapon_system.start_reload()
 
 func take_damage(amount):
 	if health<=0: return
 	health=maxi(0,health-amount)
 	health_changed.emit(health)
+	damaged.emit(amount)
+	if _sfx:
+		_sfx.stream=SFX.mech("hurt")
+		_sfx.pitch_scale=1.0
+		_sfx.volume_db=-6.0
+		_sfx.play()
 	if health==0: died.emit()
+
+func is_dead() -> bool:
+	return health<=0

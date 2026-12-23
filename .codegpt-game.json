@@ -1,0 +1,12 @@
+{
+  "name": "wwii-combat-legacy",
+  "engine": "godot",
+  "launch": { "cmd": "${GODOT_EXE}", "args": ["--path", "."] },
+  "log": { "stdout": true },
+  "ready": "Godot Engine v",
+  "window": "WWII Combat - Legacy Edition",
+  "sourceRoots": ["."],
+  "vars": {
+    "GODOT_EXE": "C:\\Users\\DELL\\Tools\\Godot\\Godot_v4.8-stable_win64.exe"
+  }
+}
